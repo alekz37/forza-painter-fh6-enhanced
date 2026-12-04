@@ -67,6 +67,11 @@ inline float oklab_dist(float3 a, float3 b) {
     return native_sqrt(dot(d, d));
 }
 
+inline float perceptual_energy(float3 a, float3 b) {
+    float d = oklab_dist(a, b);
+    return d + 0.025f * d * d;
+}
+
 inline void ellipse_bbox(
     int cx, int cy, int w, int h, int rot_deg,
     int img_w, int img_h,

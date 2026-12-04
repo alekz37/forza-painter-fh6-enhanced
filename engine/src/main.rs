@@ -6,6 +6,7 @@ mod ini;
 mod json_io;
 mod opencl_ffi;
 
+use std::collections::HashSet;
 use std::env;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -62,7 +63,7 @@ fn run() -> Result<(), String> {
 
     let seed = resolve_seed(args.seed);
 
-    println!("Version: forza-painter-turbo v0.1.0");
+    println!("Version: forza-painter-turbo v0.2.0");
     flush_stdout();
 
     let loaded_img = load_target_image(&args.image_path, settings.max_resolution)?;
@@ -84,6 +85,7 @@ fn run() -> Result<(), String> {
     println!("Scoring mode: Oklab/DeltaE with GPU-computed optimal color (negative = better)");
     flush_stdout();
 
+    let is_resumed = args.resume_path.is_some();
     let mut shapes: Vec<ShapeRecord> = Vec::new();
     let bg_color = if let Some(ref resume_path) = args.resume_path {
         let resumed = load_resume_shapes(resume_path)?;
@@ -139,26 +141,72 @@ fn run() -> Result<(), String> {
     let mut cur_layer = (shapes.len().saturating_sub(1)) as u32;
     let stop_at = settings.stop_at;
     let policy = BatchPolicy::default();
+    let mut saved_checkpoints: HashSet<u32> = HashSet::new();
+    let mut cull_stage = 0u8;
 
-    // Build initial error grid & CDF if importance sampling is active.
     if cur_layer < stop_at && args.importance_ratio > 0.0 {
         session.update_error_grid_and_cdf(None)?;
     }
 
     let mut consecutive_misses = 0u32;
     while cur_layer < stop_at {
-        let next_cp = settings.save_at.range((cur_layer + 1)..).next().copied();
+        // Optional lossless occlusion culling on fresh (non-resumed) runs to recycle
+        // completely covered early layers back into detail layers.
+        if !is_resumed && stop_at >= 200 {
+            let trigger = (cull_stage == 0 && cur_layer >= (stop_at * 60) / 100)
+                || (cull_stage == 1 && cur_layer >= (stop_at * 88) / 100);
+            if trigger {
+                cull_stage += 1;
+                let gpu_drawables: Vec<GpuShape> = shapes[1..]
+                    .iter()
+                    .filter_map(|s| {
+                        shape_record_to_gpu(s, loaded_img.width as i32, loaded_img.height as i32)
+                    })
+                    .collect();
+                if gpu_drawables.len() == shapes.len() - 1 && !gpu_drawables.is_empty() {
+                    let vis = session.find_visible_shape_flags(&gpu_drawables)?;
+                    let mut kept_records = Vec::with_capacity(shapes.len());
+                    let mut kept_gpu = Vec::with_capacity(gpu_drawables.len());
+                    kept_records.push(shapes[0].clone());
+                    for (idx, is_vis) in vis.iter().enumerate() {
+                        if *is_vis {
+                            kept_records.push(shapes[idx + 1].clone());
+                            kept_gpu.push(gpu_drawables[idx]);
+                        }
+                    }
+                    let culled = shapes.len() - kept_records.len();
+                    if culled > 0 {
+                        shapes = kept_records;
+                        cur_layer = (shapes.len() - 1) as u32;
+                        session.reset_canvas_and_rasterize(bg_color, &kept_gpu)?;
+                        if args.importance_ratio > 0.0 {
+                            session.update_error_grid_and_cdf(None)?;
+                        }
+                        println!(
+                            "[{}/{}] Recycled {} fully occluded layer(s)",
+                            cur_layer, stop_at, culled
+                        );
+                        flush_stdout();
+                    }
+                }
+            }
+        }
+
+        let next_cp = settings
+            .save_at
+            .range((cur_layer + 1)..)
+            .find(|cp| !saved_checkpoints.contains(cp))
+            .copied();
         let limit_k = effective_batch_limit(args.batch_k, cur_layer, stop_at, next_cp);
         let raw_samples = settings.effective_random_samples(cur_layer) as usize;
-        // With error-weighted importance sampling, GPU evaluation saturates quality
-        // well below 220k uniform samples; keep floor at 8192 and scale smoothly.
         let sample_count = if args.importance_ratio > 0.0 {
-            (raw_samples / 3).clamp(8192, 65536)
+            (raw_samples / 2).clamp(16384, 65536)
         } else {
-            raw_samples.clamp(8192, 131_072)
+            raw_samples.clamp(16384, 131_072)
         };
 
-        let attempt_seed = seed.wrapping_add((consecutive_misses as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let attempt_seed =
+            seed.wrapping_add((consecutive_misses as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut candidates = session.evaluate_candidates(
             sample_count,
             cur_layer,
@@ -229,8 +277,10 @@ fn run() -> Result<(), String> {
                 "[{}/{}] Added rotated ellipse #{} (delta {:.6})",
                 cur_layer, stop_at, cur_layer, sh.delta
             );
-            if settings.save_at.contains(&cur_layer) {
-                let ckpt_path = PathBuf::from(format!("{}.{}.json", out_prefix.display(), cur_layer));
+            if settings.save_at.contains(&cur_layer) && !saved_checkpoints.contains(&cur_layer) {
+                saved_checkpoints.insert(cur_layer);
+                let ckpt_path =
+                    PathBuf::from(format!("{}.{}.json", out_prefix.display(), cur_layer));
                 save_geometry_atomic(&ckpt_path, &shapes)?;
                 println!(
                     "[{}/{}] Saved geometry checkpoint: {}",

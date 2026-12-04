@@ -186,6 +186,48 @@ class TestTurboBinaryContracts:
         assert len(out_shapes) == 21
         assert out_shapes[:11] == prefix_shapes
 
+    def test_resume_above_culling_threshold_never_alters_prefix(self, tmp_path):
+        img = np.full((128, 128, 3), 50, dtype=np.uint8)
+        cv2.circle(img, (64, 64), 50, (240, 200, 30), thickness=-1)
+        img_path = tmp_path / "resume_cull_src.png"
+        cv2.imwrite(str(img_path), img)
+
+        # Put small shapes right behind a huge opaque cover; under -resume they MUST stay intact.
+        prefix_shapes = [
+            {"type": 1, "data": [0, 0, 128, 128], "color": [50, 50, 50, 255], "score": 0.0},
+            {"type": 16, "data": [64, 64, 10, 10, 0], "color": [10, 20, 30, 255], "score": -1.0},
+            {"type": 16, "data": [64, 64, 55, 55, 0], "color": [240, 200, 30, 255], "score": -2.0},
+        ]
+        resume_path = tmp_path / "resume_cull.json"
+        resume_path.write_text(json.dumps({"shapes": prefix_shapes}), encoding="utf-8")
+
+        ini_path = tmp_path / "resume_cull.ini"
+        ini_path.write_text(
+            "maxResolution = 128\nrandomSamples = 8192\nmutatedSamples = 128\nstopAt = 205\nsaveAt = 205\n",
+            encoding="utf-8",
+        )
+        out_prefix = tmp_path / "resumed_cull_out"
+        proc = subprocess.run(
+            [
+                str(gb.TURBO_GENERATOR_EXE),
+                str(img_path),
+                "-settings", str(ini_path),
+                "-resume", str(resume_path),
+                "-output", str(out_prefix),
+                "-seed", "101",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert "Recycled" not in proc.stdout
+
+        out_shapes = json.loads(out_prefix.with_suffix(".json").read_text(encoding="utf-8"))["shapes"]
+        assert out_shapes[:3] == prefix_shapes
+
     @pytest.mark.parametrize("rot_deg", [0, 25, 90, 145, 270])
     def test_rotated_ellipse_orientation_matches_cv2(self, tmp_path, rot_deg):
         w, h = 256, 256

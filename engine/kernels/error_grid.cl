@@ -54,9 +54,7 @@ __kernel void compute_error_grid_cells(
         int py = y0 + dy;
         int idx = py * img_w + px;
         if (target_alpha[idx] > 0) {
-            float e = oklab_dist(canvas_lab[idx], target_lab[idx]);
-            // Slightly emphasize high-error outliers so sharp edges get sampled reliably.
-            acc += e * (1.0f + 0.05f * e);
+            acc += perceptual_energy(canvas_lab[idx], target_lab[idx]);
         }
     }
     l_sum[lid] = acc;

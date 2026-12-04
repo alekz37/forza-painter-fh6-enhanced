@@ -1,4 +1,5 @@
-// GPU-side candidate generation, optimal color solver, and Oklab DeltaE scoring.
+// GPU-side candidate generation (error-weighted + Sobel edge-aligned),
+// 6-alpha optimal color solver, and hybrid perceptual Oklab DeltaE scoring.
 
 #define EVAL_WG_SIZE 64
 
@@ -9,6 +10,8 @@ __kernel void generate_and_eval_candidates(
     __global const float *canvas_rgb,
     __global const float3 *canvas_lab,
     __global const float *error_cdf,
+    __global const float *grad_angle_deg,
+    __global const float *grad_mag,
     int grid_size,
     float importance_ratio,
     int img_w,
@@ -28,7 +31,7 @@ __kernel void generate_and_eval_candidates(
     __local int l_cx, l_cy, l_w, l_h, l_rot;
     __local int l_bx0, l_by0, l_bx1, l_by1, l_stride, l_nx, l_sample_count;
     __local float l_inv_w2, l_inv_h2, l_sn, l_cs;
-    __local float l_opt_r[4], l_opt_g[4], l_opt_b[4], l_alphas[4];
+    __local float l_opt_r[6], l_opt_g[6], l_opt_b[6], l_alphas[6];
     __local int l_num_alphas;
 
     __local float smem[8][EVAL_WG_SIZE];
@@ -67,7 +70,6 @@ __kernel void generate_and_eval_candidates(
 
         float progress = (stop_at > 0) ? clamp((float)cur_layer / (float)stop_at, 0.0f, 1.0f) : 0.0f;
         float max_dim = (float)max(img_w, img_h);
-        // Multi-scale log-uniform radii: macro early, mix of fine (1..48px) and medium later.
         float r_min = 1.0f;
         float mode_u = rng_f01(&rng);
         float r_max;
@@ -80,9 +82,23 @@ __kernel void generate_and_eval_candidates(
         }
         float log_min = log(r_min);
         float log_max = log(max(r_min + 1.0f, r_max));
-        int ew = max(1, (int)round(exp(mix(log_min, log_max, rng_f01(&rng)))));
-        int eh = max(1, (int)round(exp(mix(log_min, log_max, rng_f01(&rng)))));
-        int rot = ((int)(rng_f01(&rng) * 360.0f)) % 360;
+
+        int ew, eh, rot;
+        int p_idx = cy * img_w + cx;
+        float gmag = grad_mag[p_idx];
+        if (gmag > 3.0f && rng_f01(&rng) < 0.38f) {
+            // Edge-aligned candidate: stretch w along edge tangent (grad_angle + 90 deg)
+            float gang = grad_angle_deg[p_idx];
+            float jitter = (rng_f01(&rng) * 2.0f - 1.0f) * 10.0f;
+            rot = (((int)round(gang + 90.0f + jitter)) % 360 + 360) % 360;
+            ew = max(2, (int)round(exp(mix(log_min, log_max, rng_f01(&rng)))));
+            float ratio = mix(0.08f, 0.42f, rng_f01(&rng));
+            eh = max(1, (int)round((float)ew * ratio));
+        } else {
+            ew = max(1, (int)round(exp(mix(log_min, log_max, rng_f01(&rng)))));
+            eh = max(1, (int)round(exp(mix(log_min, log_max, rng_f01(&rng)))));
+            rot = ((int)(rng_f01(&rng) * 360.0f)) % 360;
+        }
 
         int bx0, by0, bx1, by1;
         ellipse_bbox(cx, cy, ew, eh, rot, img_w, img_h, &bx0, &by0, &bx1, &by1);
@@ -145,7 +161,7 @@ __kernel void generate_and_eval_candidates(
             s_cr += canvas_rgb[idx * 3 + 0];
             s_cg += canvas_rgb[idx * 3 + 1];
             s_cb += canvas_rgb[idx * 3 + 2];
-            s_e0 += oklab_dist(canvas_lab[idx], target_lab[idx]);
+            s_e0 += perceptual_energy(canvas_lab[idx], target_lab[idx]);
             s_cnt += 1.0f;
         }
     }
@@ -183,9 +199,9 @@ __kernel void generate_and_eval_candidates(
                 l_opt_g[0] = quantize_channel(tg / cnt, posterize_levels);
                 l_opt_b[0] = quantize_channel(tb / cnt, posterize_levels);
             } else {
-                const float cand_a[4] = {96.0f, 160.0f, 224.0f, 255.0f};
-                l_num_alphas = 4;
-                for (int m = 0; m < 4; ++m) {
+                const float cand_a[6] = {48.0f, 96.0f, 144.0f, 192.0f, 224.0f, 255.0f};
+                l_num_alphas = 6;
+                for (int m = 0; m < 6; ++m) {
                     float a_u8 = cand_a[m];
                     float af = a_u8 * (1.0f / 255.0f);
                     float inv_a = 1.0f - af;
@@ -223,7 +239,8 @@ __kernel void generate_and_eval_candidates(
         return;
     }
 
-    float err_m[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float e0_saved = smem[6][0];
+    float err_m[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     for (int k = lid; k < scount; k += EVAL_WG_SIZE) {
         int gy = k / nx;
         int gx = k - gy * nx;
@@ -241,7 +258,7 @@ __kernel void generate_and_eval_candidates(
                 float nr = inv_a * cr + af * l_opt_r[m];
                 float ng = inv_a * cg + af * l_opt_g[m];
                 float nb = inv_a * cb + af * l_opt_b[m];
-                err_m[m] += oklab_dist(rgb255_to_oklab(nr, ng, nb), tlab);
+                err_m[m] += perceptual_energy(rgb255_to_oklab(nr, ng, nb), tlab);
             }
         }
     }
@@ -261,12 +278,11 @@ __kernel void generate_and_eval_candidates(
     }
 
     if (lid == 0) {
-        float e0 = smem[6][0];
         float area_scale = (float)(stride * stride);
         int best_m = 0;
-        float best_delta = (smem[0][0] - e0) * area_scale;
+        float best_delta = (smem[0][0] - e0_saved) * area_scale;
         for (int m = 1; m < num_alphas; ++m) {
-            float d = (smem[m][0] - e0) * area_scale;
+            float d = (smem[m][0] - e0_saved) * area_scale;
             if (d < best_delta) {
                 best_delta = d;
                 best_m = m;

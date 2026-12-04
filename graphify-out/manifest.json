@@ -9084,9 +9084,9 @@
     "semantic_hash": ""
   },
   "engine/src/batch_select.rs": {
-    "mtime": 1796410249.864703,
-    "seen": 1796410481.3702564,
-    "ast_hash": "c2ab9e496aa595087bffef8143abf929",
+    "mtime": 1796411049.3892367,
+    "seen": 1796411148.0179427,
+    "ast_hash": "1784c27f7930ac5786e416efebd0f428",
     "semantic_hash": ""
   },
   "engine/src/cli.rs": {
@@ -9096,9 +9096,9 @@
     "semantic_hash": ""
   },
   "engine/src/gpu_engine.rs": {
-    "mtime": 1796410200.542796,
-    "seen": 1796410481.3702564,
-    "ast_hash": "6d8f0e3b345f3fb51816b1c9b0020125",
+    "mtime": 1796411049.4133956,
+    "seen": 1796411148.0189428,
+    "ast_hash": "72a75b571ad0f88a88e7a6475603145a",
     "semantic_hash": ""
   },
   "engine/src/image_io.rs": {
@@ -9120,9 +9120,9 @@
     "semantic_hash": ""
   },
   "engine/src/main.rs": {
-    "mtime": 1796410200.556817,
-    "seen": 1796410481.3702564,
-    "ast_hash": "0d73f5abc3b23883f83025132f47af8e",
+    "mtime": 1796411049.4341707,
+    "seen": 1796411148.0194464,
+    "ast_hash": "1b78aff5e76bb0dd9a3d984a1097ee31",
     "semantic_hash": ""
   },
   "engine/src/opencl_ffi.rs": {
@@ -9138,9 +9138,9 @@
     "semantic_hash": ""
   },
   "tests/test_turbo_engine_contract.py": {
-    "mtime": 1796410352.0921948,
-    "seen": 1796410481.3892891,
-    "ast_hash": "458e345e12ac6d807f33aed5dcb577d8",
+    "mtime": 1796411057.3842359,
+    "seen": 1796411148.0412037,
+    "ast_hash": "0c8a1b07e35ba9c7ac413b37d98ab88e",
     "semantic_hash": ""
   },
   ".specify/memory/constitution.md": {
@@ -9201,6 +9201,30 @@
     "mtime": 1796410461.1028647,
     "seen": 1796410481.391294,
     "ast_hash": "23e00278069e9d91805b0872437407ff",
+    "semantic_hash": ""
+  },
+  "specs/002-turbo-precision-quality/benchmark-v0.2.md": {
+    "mtime": 1796411137.5422363,
+    "seen": 1796411148.0457797,
+    "ast_hash": "f48d02ba5b3022a9ece3b35c281d2655",
+    "semantic_hash": ""
+  },
+  "specs/002-turbo-precision-quality/plan.md": {
+    "mtime": 1796410942.290641,
+    "seen": 1796411148.0457797,
+    "ast_hash": "0d96ee6f445e2f3308dbf8e19d92ab5f",
+    "semantic_hash": ""
+  },
+  "specs/002-turbo-precision-quality/spec.md": {
+    "mtime": 1796410942.271418,
+    "seen": 1796411148.0457797,
+    "ast_hash": "7055b48791b5ff3ad14af533a689976c",
+    "semantic_hash": ""
+  },
+  "specs/002-turbo-precision-quality/tasks.md": {
+    "mtime": 1796411137.5708897,
+    "seen": 1796411148.0457797,
+    "ast_hash": "3dcb69004b3ba236dbddf134410ae186",
     "semantic_hash": ""
   }
 }

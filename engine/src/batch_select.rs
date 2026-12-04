@@ -10,9 +10,9 @@ pub struct BatchPolicy {
 impl Default for BatchPolicy {
     fn default() -> Self {
         Self {
-            rel_delta_threshold: 0.45,
+            rel_delta_threshold: 0.65,
             max_area_fraction: 0.08,
-            hill_climb_pad: 40,
+            hill_climb_pad: 48,
         }
     }
 }
@@ -36,8 +36,8 @@ pub fn effective_batch_limit(
     if requested_batch_k == 1 {
         return 1;
     }
-    let target_k = if requested_batch_k == 0 { 12 } else { requested_batch_k };
-    let warmup = (stop_at / 20).clamp(15, 60);
+    let target_k = if requested_batch_k == 0 { 8 } else { requested_batch_k };
+    let warmup = (stop_at / 12).clamp(30, 80);
     if cur_layer < warmup {
         return 1;
     }
@@ -144,8 +144,8 @@ mod tests {
         let cands = vec![
             mk_shape(10, 10, 50, 50, -100.0),
             mk_shape(20, 20, 60, 60, -95.0),   // overlaps #1
-            mk_shape(200, 200, 240, 240, -70.0), // disjoint, passes -45 cutoff
-            mk_shape(400, 400, 440, 440, -20.0), // fails -45 cutoff
+            mk_shape(200, 200, 240, 240, -70.0), // disjoint, passes -65 cutoff
+            mk_shape(400, 400, 440, 440, -20.0), // fails -65 cutoff
         ];
         let picked = select_disjoint_batch(&cands, 8, 1000, 1000, BatchPolicy::default());
         assert_eq!(picked.len(), 2);
