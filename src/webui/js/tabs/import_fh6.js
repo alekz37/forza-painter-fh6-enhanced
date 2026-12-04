@@ -23,6 +23,7 @@ export class ImportTab {
       previewImg: document.getElementById("imp-preview-img"),
       previewEmpty: document.getElementById("imp-preview-empty"),
       previewName: document.getElementById("imp-preview-filename"),
+      openPreviewBtn: document.getElementById("imp-open-preview-btn"),
     };
     this._bindEvents();
   }
@@ -43,6 +44,12 @@ export class ImportTab {
     els.layerCountInput.addEventListener("input", () => {
       els.layerCountInput.classList.remove("error");
     });
+    if (els.openPreviewBtn) {
+      els.openPreviewBtn.addEventListener("click", () => this.openInGamePreview());
+    }
+    if (els.previewImg) {
+      els.previewImg.addEventListener("dblclick", () => this.openInGamePreview());
+    }
 
     onEvent("json_files_updated", (data) => {
       this.app.syncJsonFiles(data.json_files || []);
@@ -152,6 +159,15 @@ export class ImportTab {
     this.els.previewImg.removeAttribute("src");
     this.els.previewEmpty.style.display = "block";
     this.els.previewName.style.display = "none";
+  }
+
+  openInGamePreview() {
+    if (!this.app.ingamePreview) return;
+    if (this.selectedJsonPath) {
+      this.app.ingamePreview.open("json", this.selectedJsonPath);
+    } else {
+      this.app.ingamePreview.openFilePicker();
+    }
   }
 
   toggleAdvanced() {

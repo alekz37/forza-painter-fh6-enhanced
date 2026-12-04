@@ -1,4 +1,4 @@
-use crate::image_io::LoadedImage;
+use crate::image_io::{compute_outside_distance_field, LoadedImage};
 use crate::json_io::ShapeRecord;
 use crate::opencl_ffi::{ClBuffer, ClContext, ClKernel, ClProgram};
 
@@ -176,6 +176,13 @@ impl GpuEngine {
         // OpenCL float3 has 16-byte stride!
         let d_target_lab = self.ctx.alloc_rw(total_pixels * 16)?;
         let d_target_alpha = self.ctx.alloc_rw(total_pixels)?;
+        let trans_dist = compute_outside_distance_field(
+            &img.rgba,
+            self.width,
+            self.height,
+            img.has_transparency,
+        );
+        let d_trans_dist = self.ctx.alloc_ro_copy(&trans_dist)?;
         let d_canvas_rgb = self.ctx.alloc_rw(total_pixels * 3 * 4)?;
         let d_canvas_lab = self.ctx.alloc_rw(total_pixels * 16)?;
         let d_grad_angle = self.ctx.alloc_rw(total_pixels * 4)?;
@@ -246,6 +253,7 @@ impl GpuEngine {
             d_target_rgb,
             d_target_lab,
             d_target_alpha,
+            d_trans_dist,
             d_canvas_rgb,
             d_canvas_lab,
             d_grad_angle,
@@ -276,6 +284,7 @@ pub struct GpuSession<'a> {
     d_target_rgb: ClBuffer<'a>,
     d_target_lab: ClBuffer<'a>,
     d_target_alpha: ClBuffer<'a>,
+    d_trans_dist: ClBuffer<'a>,
     d_canvas_rgb: ClBuffer<'a>,
     d_canvas_lab: ClBuffer<'a>,
     d_grad_angle: ClBuffer<'a>,
@@ -464,6 +473,7 @@ impl GpuSession<'_> {
         self.k_eval.set_val(16, &seed_lo)?;
         self.k_eval.set_val(17, &seed_hi)?;
         self.k_eval.set_buf(19, &self.d_candidates)?;
+        self.k_eval.set_buf(20, &self.d_trans_dist)?;
 
         let launch_chunk = 8192usize;
         let mut offset = 0usize;
@@ -527,6 +537,7 @@ impl GpuSession<'_> {
         self.k_hc.set_val(14, &post_i)?;
         self.k_hc.set_val(15, &zero_u)?;
         self.k_hc.set_buf(16, &self.d_hc_mutants)?;
+        self.k_hc.set_buf(17, &self.d_trans_dist)?;
 
         self.k_hc.dispatch_1d(n * EVAL_WG_SIZE, Some(EVAL_WG_SIZE))?;
         self.engine.ctx.finish()?;
@@ -584,6 +595,7 @@ impl GpuSession<'_> {
             self.k_hc.set_val(14, &post_i)?;
             self.k_hc.set_val(15, &salt)?;
             self.k_hc.set_buf(16, &self.d_hc_mutants)?;
+            self.k_hc.set_buf(17, &self.d_trans_dist)?;
 
             self.k_hc
                 .dispatch_1d(k * muts_per_seed * EVAL_WG_SIZE, Some(EVAL_WG_SIZE))?;

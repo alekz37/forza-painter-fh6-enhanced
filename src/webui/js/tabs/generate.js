@@ -32,6 +32,7 @@ export class GenerateTab {
       previewImg: document.getElementById("gen-preview-img"),
       previewEmpty: document.getElementById("gen-preview-empty"),
       previewName: document.getElementById("gen-preview-filename"),
+      openPreviewBtn: document.getElementById("gen-open-preview-btn"),
       saveModal: document.getElementById("save-preset-modal"),
       saveNameInput: document.getElementById("save-preset-name"),
       saveCancelBtn: document.getElementById("save-preset-cancel"),
@@ -72,6 +73,12 @@ export class GenerateTab {
     els.startBtn.addEventListener("click", () => this.startGenerate());
     els.stopBtn.addEventListener("click", () => callApi("stop_generate"));
     els.openOutputBtn.addEventListener("click", () => callApi("open_output_folder"));
+    if (els.openPreviewBtn) {
+      els.openPreviewBtn.addEventListener("click", () => this.openInGamePreview());
+    }
+    if (els.previewImg) {
+      els.previewImg.addEventListener("dblclick", () => this.openInGamePreview());
+    }
 
     onEvent("images_updated", (data) => {
       this.app.state.images = data.images || [];
@@ -195,6 +202,15 @@ export class GenerateTab {
     previewImg.removeAttribute("src");
     previewEmpty.style.display = "block";
     previewName.style.display = "none";
+  }
+
+  openInGamePreview() {
+    if (!this.app.ingamePreview) return;
+    if (this.selectedImagePath) {
+      this.app.ingamePreview.open("image", this.selectedImagePath);
+    } else {
+      this.app.ingamePreview.openFilePicker();
+    }
   }
 
   renderProfiles() {

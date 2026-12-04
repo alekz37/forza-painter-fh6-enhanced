@@ -6,6 +6,7 @@ import base64
 from collections import OrderedDict, deque
 import ctypes
 from datetime import datetime
+import io
 import json
 import os
 from pathlib import Path
@@ -41,6 +42,7 @@ from app_config import (
 )
 from app_paths import ROOT
 from game_profiles import PROFILES
+from geometry_json import ShapeType, normalize_geometry_payload
 from generator_backend import (
     GENERATOR_ENGINE_LEGACY,
     GENERATOR_ENGINE_TURBO,
@@ -644,6 +646,147 @@ class LiquidGlassController:
             while len(self._preview_cache) > _PREVIEW_CACHE_LIMIT:
                 self._preview_cache.popitem(last=False)
         return {"ok": True, "data_url": data_url, "kind": kind, "path": str(path)}
+
+    def _encode_highres_image_rgba(self, path: Path, max_dim: int = 2048) -> tuple[str, int, int] | None:
+        app_mod = _app_helpers()
+        loaded = app_mod.load_pillow()
+        if not loaded:
+            return None
+        Image, _ImageDraw = loaded
+        try:
+            with Image.open(path) as img:
+                rgba = img.convert("RGBA")
+                w, h = rgba.size
+                if max(w, h) > max_dim:
+                    scale = max_dim / float(max(w, h))
+                    nw = max(1, int(round(w * scale)))
+                    nh = max(1, int(round(h * scale)))
+                    rgba = rgba.resize((nw, nh), Image.Resampling.LANCZOS)
+                    w, h = nw, nh
+                buf = io.BytesIO()
+                rgba.save(buf, format="PNG")
+                data_url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+                return data_url, w, h
+        except Exception:
+            return None
+
+    def get_ingame_preview_data(self, kind: str, path_str: str) -> dict[str, Any]:
+        path = Path(path_str)
+        if not path.exists() or not path.is_file():
+            return {"ok": False, "error": "File not found"}
+
+        app_mod = _app_helpers()
+        if kind == "json":
+            try:
+                raw_payload = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                raw_payload = None
+
+            if raw_payload is not None and not app_mod.is_typecode_payload(raw_payload):
+                try:
+                    data = normalize_geometry_payload(raw_payload)
+                    shapes = data["shapes"]
+                    width = max(1, int(shapes[0]["data"][2]))
+                    height = max(1, int(shapes[0]["data"][3]))
+                    bg_raw = [int(v) for v in shapes[0]["color"]]
+                    background = bg_raw if len(bg_raw) == 4 else (bg_raw + [255])[:4]
+                    compact_shapes: list[list[float | int]] = []
+                    for shape in shapes[1:]:
+                        color = [int(v) for v in shape.get("color", [])]
+                        if len(color) == 4 and color[3] <= 0:
+                            continue
+                        r, g, b = color[0], color[1], color[2]
+                        a = color[3] if len(color) == 4 else 255
+                        shape_type = int(shape.get("type", 0))
+                        coords = shape.get("data", [])
+                        if shape_type == int(ShapeType.RECTANGLE) and len(coords) >= 4:
+                            x, y, w, h = [float(v) for v in coords[:4]]
+                            compact_shapes.append([int(ShapeType.RECTANGLE), r, g, b, a, x, y, w, h])
+                        elif shape_type == int(ShapeType.ROTATED_ELLIPSE) and len(coords) >= 5:
+                            x, y, w, h, rot_deg = [float(v) for v in coords[:5]]
+                            compact_shapes.append([int(ShapeType.ROTATED_ELLIPSE), r, g, b, a, x, y, w, h, rot_deg])
+                    return {
+                        "ok": True,
+                        "mode": "vector",
+                        "kind": "json",
+                        "path": str(path),
+                        "name": path.name,
+                        "width": width,
+                        "height": height,
+                        "background": background,
+                        "layer_count": len(compact_shapes),
+                        "shapes": compact_shapes,
+                    }
+                except Exception:
+                    pass
+
+            png_bytes = app_mod.render_geometry_json(path, (2048, 2048))
+            if not png_bytes:
+                return {"ok": False, "error": tr(self.lang, "preview_unavailable")}
+            w, h = 0, 0
+            loaded = app_mod.load_pillow()
+            if loaded:
+                Image, _ImageDraw = loaded
+                try:
+                    with Image.open(io.BytesIO(png_bytes)) as img:
+                        w, h = img.size
+                except Exception:
+                    pass
+            layer_count = 0
+            if isinstance(raw_payload, dict) and isinstance(raw_payload.get("shapes"), list):
+                layer_count = len(raw_payload["shapes"])
+            data_url = "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")
+            return {
+                "ok": True,
+                "mode": "raster",
+                "kind": "json",
+                "path": str(path),
+                "name": path.name,
+                "data_url": data_url,
+                "width": w,
+                "height": h,
+                "layer_count": layer_count,
+            }
+
+        encoded = self._encode_highres_image_rgba(path, max_dim=2048)
+        if encoded is not None:
+            data_url, w, h = encoded
+        else:
+            png_bytes = app_mod.render_source_image(path, (2048, 2048))
+            if not png_bytes:
+                return {"ok": False, "error": tr(self.lang, "preview_unavailable")}
+            data_url = "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")
+            w, h = 0, 0
+        linked = final_output_json(path)
+        return {
+            "ok": True,
+            "mode": "raster",
+            "kind": "image",
+            "path": str(path),
+            "name": path.name,
+            "data_url": data_url,
+            "width": w,
+            "height": h,
+            "linked_json": str(linked) if linked else None,
+        }
+
+    def pick_preview_file(self) -> dict[str, Any]:
+        paths = self._file_dialog_open(
+            False,
+            (
+                "Vinyl JSON & Images (*.json;*.png;*.jpg;*.jpeg;*.bmp)",
+                "Geometry JSON (*.json)",
+                "Images (*.png;*.jpg;*.jpeg;*.bmp)",
+                "All files (*.*)",
+            ),
+        )
+        if not paths:
+            return {"ok": False}
+        path = Path(paths[0])
+        if not path.exists() or not path.is_file():
+            return {"ok": False}
+        kind = "json" if path.suffix.lower() == ".json" else "image"
+        return {"ok": True, "kind": kind, "path": str(path)}
 
     # ------------------------------------------------------------------
     # Presets

@@ -1,4 +1,5 @@
 import { callApi, onEvent } from "./bridge.js";
+import { InGamePreviewModal } from "./ingame_preview.js";
 import { GenerateTab } from "./tabs/generate.js";
 import { ImportTab } from "./tabs/import_fh6.js";
 
@@ -9,6 +10,7 @@ class LiquidGlassApp {
     this.logsOpen = false;
     this.generateTab = null;
     this.importTab = null;
+    this.ingamePreview = null;
 
     this.els = {
       appTitle: document.getElementById("app-title"),
@@ -59,6 +61,7 @@ class LiquidGlassApp {
 
   async init() {
     this.state = await callApi("get_initial_state");
+    this.ingamePreview = new InGamePreviewModal(this);
     this.generateTab = new GenerateTab(this);
     this.importTab = new ImportTab(this);
 

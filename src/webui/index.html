@@ -213,7 +213,10 @@
                 <span class="card-title" data-i18n="preview">Preview</span>
                 <span id="gen-preview-filename" class="badge-pill mono" style="display: none;"></span>
               </div>
-              <span class="stage-note" data-i18n="preview_accuracy_note"></span>
+              <div class="form-row">
+                <span class="stage-note" data-i18n="preview_accuracy_note"></span>
+                <button id="gen-open-preview-btn" class="glass-btn glass-btn-sm glass-btn-primary" type="button" data-i18n="open_ingame_preview">In-Game Preview</button>
+              </div>
             </div>
             <div class="glass-recessed stage-viewport">
               <img id="gen-preview-img" alt="Preview" />
@@ -310,7 +313,10 @@
                 <span class="card-title" data-i18n="import_preview">Selected JSON preview</span>
                 <span id="imp-preview-filename" class="badge-pill mono" style="display: none;"></span>
               </div>
-              <span class="stage-note" data-i18n="preview_accuracy_note"></span>
+              <div class="form-row">
+                <span class="stage-note" data-i18n="preview_accuracy_note"></span>
+                <button id="imp-open-preview-btn" class="glass-btn glass-btn-sm glass-btn-primary" type="button" data-i18n="open_ingame_preview">In-Game Preview</button>
+              </div>
             </div>
             <div class="glass-recessed stage-viewport">
               <img id="imp-preview-img" alt="JSON Preview" />
@@ -410,6 +416,66 @@
       </div>
       <div class="form-row" style="justify-content: flex-end;">
         <button id="save-preset-confirm" class="glass-btn glass-btn-primary" type="button" data-i18n="save_custom_preset">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-Game Preview Modal -->
+  <div id="ingame-preview-modal" class="modal-backdrop">
+    <div class="glass-modal ingame-modal">
+      <div class="card-header">
+        <div class="form-row" style="min-width: 0;">
+          <span class="card-title" style="font-size: 15px;" data-i18n="ingame_preview_title">In-Game Preview</span>
+          <span id="igp-filename" class="badge-pill mono" style="display: none; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></span>
+          <span id="igp-meta" class="badge-pill mono" style="display: none;"></span>
+        </div>
+        <div class="form-row">
+          <button id="igp-switch-source-btn" class="glass-btn glass-btn-sm" type="button" style="display: none;"></button>
+          <button id="igp-open-file-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="open_preview_file">Open JSON / Image</button>
+          <button id="igp-close-btn" class="glass-btn glass-btn-sm" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+
+      <div class="igp-toolbar">
+        <div id="igp-surface-swatches" class="igp-swatches">
+          <button class="igp-swatch active" type="button" data-surface="studio" title="FH6 Studio" style="background: #1c1f26;"></button>
+          <button class="igp-swatch igp-swatch-checker" type="button" data-surface="checker" title="Checkerboard"></button>
+          <button class="igp-swatch" type="button" data-surface="#eef1f5" title="Pearl White" style="background: #eef1f5;"></button>
+          <button class="igp-swatch" type="button" data-surface="#0d0f13" title="Obsidian Black" style="background: #0d0f13;"></button>
+          <button class="igp-swatch" type="button" data-surface="#c91c24" title="Forza Red" style="background: #c91c24;"></button>
+          <button class="igp-swatch" type="button" data-surface="#1457b8" title="Horizon Blue" style="background: #1457b8;"></button>
+          <button class="igp-swatch" type="button" data-surface="#8c95a3" title="Metallic Silver" style="background: #8c95a3;"></button>
+          <input id="igp-custom-color" class="igp-color-picker" type="color" value="#2463eb" title="Custom Car Paint" />
+        </div>
+
+        <div class="form-row">
+          <button id="igp-grid-toggle" class="glass-btn glass-btn-sm igp-toggle active" type="button" data-i18n="preview_editor_grid">FH6 Grid</button>
+          <button id="igp-gloss-toggle" class="glass-btn glass-btn-sm igp-toggle active" type="button" data-i18n="preview_car_gloss">Car Gloss</button>
+        </div>
+
+        <div class="form-row igp-zoom-group">
+          <button id="igp-zoom-out" class="glass-btn glass-btn-sm" type="button" title="Zoom Out (−)">−</button>
+          <button id="igp-zoom-readout" class="glass-btn glass-btn-sm mono" type="button" title="Reset to 100%">100%</button>
+          <button id="igp-zoom-in" class="glass-btn glass-btn-sm" type="button" title="Zoom In (+)">+</button>
+          <button id="igp-zoom-fit" class="glass-btn glass-btn-sm" type="button" data-i18n="preview_zoom_fit">Fit</button>
+        </div>
+      </div>
+
+      <div id="igp-viewport" class="glass-recessed igp-viewport">
+        <canvas id="igp-canvas"></canvas>
+        <div id="igp-gloss-overlay" class="igp-gloss-overlay"></div>
+        <div id="igp-loading" class="igp-loading" style="display: none;">Loading…</div>
+        <div id="igp-hud" class="igp-hud mono">
+          <span id="igp-coords">X: — , Y: —</span>
+          <span class="igp-hud-sep">•</span>
+          <span data-i18n="preview_pan_zoom_hint">Scroll to zoom • Drag to pan • Double-click to zoom</span>
+        </div>
+      </div>
+
+      <div id="igp-layer-bar" class="igp-layer-bar" style="display: none;">
+        <span class="card-title" data-i18n="preview_layers">Layers</span>
+        <input id="igp-layer-slider" class="igp-layer-slider" type="range" min="0" max="100" value="100" />
+        <span id="igp-layer-readout" class="mono muted-text">0 / 0</span>
       </div>
     </div>
   </div>

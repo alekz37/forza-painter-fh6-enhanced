@@ -77,3 +77,44 @@ class TestLiquidGlassController:
         res = ctrl.get_preview("image", str(img))
         assert res["ok"] is True
         assert res["data_url"].startswith("data:image/png;base64,")
+
+    def test_get_ingame_preview_data_vector_json(self, isolated_prefs, tmp_path):
+        json_file = tmp_path / "vinyl.json"
+        json_file.write_text(
+            '{"shapes":['
+            '{"type":1,"data":[0,0,200,100],"color":[0,0,0,0],"score":0},'
+            '{"type":1,"data":[50,40,20,10],"color":[255,10,20,255],"score":1},'
+            '{"type":16,"data":[100,50,30,15,45],"color":[10,200,255,128],"score":2},'
+            '{"type":1,"data":[10,10,10,10],"color":[0,0,0,0],"score":3}'
+            ']}',
+            encoding="utf-8",
+        )
+
+        ctrl = LiquidGlassController()
+        res = ctrl.get_ingame_preview_data("json", str(json_file))
+        assert res["ok"] is True
+        assert res["mode"] == "vector"
+        assert res["width"] == 200
+        assert res["height"] == 100
+        assert res["background"] == [0, 0, 0, 0]
+        assert res["layer_count"] == 2
+        assert res["shapes"][0] == [1, 255, 10, 20, 255, 50.0, 40.0, 20.0, 10.0]
+        assert res["shapes"][1] == [16, 10, 200, 255, 128, 100.0, 50.0, 30.0, 15.0, 45.0]
+
+    def test_get_ingame_preview_data_image_rgba(self, isolated_prefs, tmp_path):
+        img = tmp_path / "logo.png"
+        Image.new("RGBA", (64, 40), (255, 0, 128, 180)).save(img)
+
+        ctrl = LiquidGlassController()
+        res = ctrl.get_ingame_preview_data("image", str(img))
+        assert res["ok"] is True
+        assert res["mode"] == "raster"
+        assert res["kind"] == "image"
+        assert res["width"] == 64
+        assert res["height"] == 40
+        assert res["data_url"].startswith("data:image/png;base64,")
+
+    def test_get_ingame_preview_data_missing_file(self, isolated_prefs, tmp_path):
+        ctrl = LiquidGlassController()
+        res = ctrl.get_ingame_preview_data("json", str(tmp_path / "does_not_exist.json"))
+        assert res["ok"] is False

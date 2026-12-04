@@ -66,7 +66,8 @@ fn run() -> Result<(), String> {
     println!("Version: forza-painter-turbo v0.2.0");
     flush_stdout();
 
-    let loaded_img = load_target_image(&args.image_path, settings.max_resolution)?;
+    let allow_upscale = args.resume_path.is_none() && !args.render_only;
+    let loaded_img = load_target_image(&args.image_path, settings.max_resolution, allow_upscale)?;
     let engine = GpuEngine::new(loaded_img.width, loaded_img.height)?;
     println!(
         "Loaded image: {} ({}x{}), transparency={}",

@@ -126,9 +126,9 @@
     "semantic_hash": ""
   },
   "src/i18n.py": {
-    "mtime": 1796410330.4778264,
-    "seen": 1796410481.3747663,
-    "ast_hash": "b21fe14f917d4526e702797f501ba5f7",
+    "mtime": 1796419198.7783282,
+    "seen": 1796419284.7165806,
+    "ast_hash": "69291bd4cbc0156e128e0794212ccfa2",
     "semantic_hash": ""
   },
   "src/internal_classes.py": {
@@ -9096,15 +9096,15 @@
     "semantic_hash": ""
   },
   "engine/src/gpu_engine.rs": {
-    "mtime": 1796411049.4133956,
-    "seen": 1796411148.0189428,
-    "ast_hash": "72a75b571ad0f88a88e7a6475603145a",
+    "mtime": 1796420119.6120894,
+    "seen": 1796420200.9340966,
+    "ast_hash": "dad01ebc22cada4c8f0c3cb910908932",
     "semantic_hash": ""
   },
   "engine/src/image_io.rs": {
-    "mtime": 1796411393.9447114,
-    "seen": 1796411420.7273707,
-    "ast_hash": "a91945b02f10119f5fbca2482cf79f8f",
+    "mtime": 1796420114.2774553,
+    "seen": 1796420200.9340966,
+    "ast_hash": "957dbf85a1509d39acdfb026617a1b4c",
     "semantic_hash": ""
   },
   "engine/src/ini.rs": {
@@ -9120,9 +9120,9 @@
     "semantic_hash": ""
   },
   "engine/src/main.rs": {
-    "mtime": 1796411393.9814558,
-    "seen": 1796411420.7273707,
-    "ast_hash": "7a1c4c8d3851e7e08dca6d67132e6a8c",
+    "mtime": 1796420119.605215,
+    "seen": 1796420200.935097,
+    "ast_hash": "2276e7e6940c17355cf9bd02389adf9e",
     "semantic_hash": ""
   },
   "engine/src/opencl_ffi.rs": {
@@ -9240,9 +9240,9 @@
     "semantic_hash": ""
   },
   "src/ui_bridge/controller.py": {
-    "mtime": 1796417157.2701223,
-    "seen": 1796417624.2176912,
-    "ast_hash": "59166618965f2e6ce895a420e14e66d5",
+    "mtime": 1796419184.8848126,
+    "seen": 1796419284.7295942,
+    "ast_hash": "2d6a9b7b2853bc510d13b9cd2c7e08ab",
     "semantic_hash": ""
   },
   "src/ui_bridge/webview_host.py": {
@@ -9252,9 +9252,9 @@
     "semantic_hash": ""
   },
   "src/webui/js/app.js": {
-    "mtime": 1796418321.911188,
-    "seen": 1796418362.8302708,
-    "ast_hash": "80897c9996bd74a70941e0b3a7066c35",
+    "mtime": 1796419250.3523216,
+    "seen": 1796419284.7306817,
+    "ast_hash": "56873519e47d0d945455123203187aae",
     "semantic_hash": ""
   },
   "src/webui/js/bridge.js": {
@@ -9264,15 +9264,15 @@
     "semantic_hash": ""
   },
   "src/webui/js/tabs/generate.js": {
-    "mtime": 1796417264.9911366,
-    "seen": 1796417624.2186906,
-    "ast_hash": "9d003bf074265f6f27d293163478510c",
+    "mtime": 1796419250.361283,
+    "seen": 1796419284.7306817,
+    "ast_hash": "b507ab74a2631c052c477da708c915de",
     "semantic_hash": ""
   },
   "src/webui/js/tabs/import_fh6.js": {
-    "mtime": 1796417265.0017264,
-    "seen": 1796417624.2186906,
-    "ast_hash": "7da34f6f2bb5eefa1e6844cb18f6d5c4",
+    "mtime": 1796419250.3712842,
+    "seen": 1796419284.7306817,
+    "ast_hash": "8c2f2a015b74f4c58dc353a87db6ca22",
     "semantic_hash": ""
   },
   "src/webui/styles/glass.css": {
@@ -9282,9 +9282,9 @@
     "semantic_hash": ""
   },
   "src/webui/styles/layout.css": {
-    "mtime": 1796418309.7851632,
-    "seen": 1796418362.8307877,
-    "ast_hash": "5668578093a6e272c52f16ae365cafaa",
+    "mtime": 1796419214.930071,
+    "seen": 1796419284.7316856,
+    "ast_hash": "b0841cb18f629f3caa3a23b1a7c7fbba",
     "semantic_hash": ""
   },
   "src/webui/styles/tokens.css": {
@@ -9294,9 +9294,9 @@
     "semantic_hash": ""
   },
   "tests/test_ui_bridge.py": {
-    "mtime": 1796417276.595872,
-    "seen": 1796417624.2247727,
-    "ast_hash": "570cb32bbae655ab6c5eeea81bf295bd",
+    "mtime": 1796419256.4170096,
+    "seen": 1796419284.7405272,
+    "ast_hash": "257c833c5d28c487d98b290e74ddb817",
     "semantic_hash": ""
   },
   "specs/003-liquid-glass-ui/plan.md": {
@@ -9318,15 +9318,21 @@
     "semantic_hash": ""
   },
   "src/webui/index.html": {
-    "mtime": 1796418334.2314944,
-    "seen": 1796418362.8459132,
-    "ast_hash": "e8bb80d77d8806360e80e0f8761ae1ce",
+    "mtime": 1796419207.24192,
+    "seen": 1796419284.7494905,
+    "ast_hash": "65db6b2deca30f9aeccf0a45d81fa9d0",
     "semantic_hash": ""
   },
   "tests/test_turbo_transparency.py": {
-    "mtime": 1796418814.315334,
-    "seen": 1796418833.1993282,
-    "ast_hash": "759b93230cf2232fe181a40f079c234f",
+    "mtime": 1796420154.1892083,
+    "seen": 1796420200.9594934,
+    "ast_hash": "b311fc57242be511a67db2a2c26008eb",
+    "semantic_hash": ""
+  },
+  "src/webui/js/ingame_preview.js": {
+    "mtime": 1796419242.6666434,
+    "seen": 1796419284.7306817,
+    "ast_hash": "61279bd2c79f5922e5f3384a5b03420a",
     "semantic_hash": ""
   }
 }

@@ -4,6 +4,8 @@ use image::{DynamicImage, GenericImageView, ImageBuffer, Rgba, RgbaImage};
 use std::fs;
 use std::path::Path;
 
+pub const ALPHA_OPAQUE_THRESHOLD: u8 = 128;
+
 pub struct LoadedImage {
     pub width: u32,
     pub height: u32,
@@ -12,22 +14,190 @@ pub struct LoadedImage {
     pub background_color: [u8; 4],
 }
 
-pub fn load_target_image(path: &Path, max_resolution: u32) -> Result<LoadedImage, String> {
+pub fn bleed_transparent_rgb(rgba: &mut [u8], width: u32, height: u32, passes: usize) {
+    let w = width as usize;
+    let h = height as usize;
+    if w == 0 || h == 0 || rgba.len() < w * h * 4 || passes == 0 {
+        return;
+    }
+
+    let mut known: Vec<bool> = rgba
+        .chunks_exact(4)
+        .map(|px| px[3] >= ALPHA_OPAQUE_THRESHOLD)
+        .collect();
+    let mut next_rgba = rgba.to_vec();
+    let mut next_known = known.clone();
+
+    for _ in 0..passes {
+        let mut changed = false;
+        for y in 0..h {
+            for x in 0..w {
+                let idx = y * w + x;
+                if known[idx] {
+                    continue;
+                }
+                let mut sum_r = 0u32;
+                let mut sum_g = 0u32;
+                let mut sum_b = 0u32;
+                let mut cnt = 0u32;
+
+                let y0 = y.saturating_sub(1);
+                let y1 = (y + 1).min(h - 1);
+                let x0 = x.saturating_sub(1);
+                let x1 = (x + 1).min(w - 1);
+                for ny in y0..=y1 {
+                    for nx in x0..=x1 {
+                        let nidx = ny * w + nx;
+                        if known[nidx] {
+                            sum_r += rgba[nidx * 4] as u32;
+                            sum_g += rgba[nidx * 4 + 1] as u32;
+                            sum_b += rgba[nidx * 4 + 2] as u32;
+                            cnt += 1;
+                        }
+                    }
+                }
+                if cnt > 0 {
+                    next_rgba[idx * 4] = (sum_r / cnt) as u8;
+                    next_rgba[idx * 4 + 1] = (sum_g / cnt) as u8;
+                    next_rgba[idx * 4 + 2] = (sum_b / cnt) as u8;
+                    next_known[idx] = true;
+                    changed = true;
+                }
+            }
+        }
+        rgba.copy_from_slice(&next_rgba);
+        known.copy_from_slice(&next_known);
+        if !changed {
+            break;
+        }
+    }
+}
+
+pub fn compute_outside_distance_field(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    has_transparency: bool,
+) -> Vec<f32> {
+    let w = width as usize;
+    let h = height as usize;
+    let total = w * h;
+    if !has_transparency || w == 0 || h == 0 || rgba.len() < total * 4 {
+        return vec![0.0f32; total];
+    }
+
+    let mut dist = vec![1.0e6f32; total];
+    for (i, px) in rgba.chunks_exact(4).enumerate() {
+        if px[3] >= ALPHA_OPAQUE_THRESHOLD {
+            dist[i] = 0.0;
+        }
+    }
+
+    const DIAG: f32 = std::f32::consts::SQRT_2;
+
+    // Forward pass (top-left to bottom-right)
+    for y in 0..h {
+        for x in 0..w {
+            let idx = y * w + x;
+            let mut d = dist[idx];
+            if d <= 0.0 {
+                continue;
+            }
+            if x > 0 {
+                d = d.min(dist[idx - 1] + 1.0);
+            }
+            if y > 0 {
+                let up = (y - 1) * w + x;
+                d = d.min(dist[up] + 1.0);
+                if x > 0 {
+                    d = d.min(dist[up - 1] + DIAG);
+                }
+                if x + 1 < w {
+                    d = d.min(dist[up + 1] + DIAG);
+                }
+            }
+            dist[idx] = d;
+        }
+    }
+
+    // Backward pass (bottom-right to top-left)
+    for y in (0..h).rev() {
+        for x in (0..w).rev() {
+            let idx = y * w + x;
+            let mut d = dist[idx];
+            if d <= 0.0 {
+                continue;
+            }
+            if x + 1 < w {
+                d = d.min(dist[idx + 1] + 1.0);
+            }
+            if y + 1 < h {
+                let dn = (y + 1) * w + x;
+                d = d.min(dist[dn] + 1.0);
+                if x > 0 {
+                    d = d.min(dist[dn - 1] + DIAG);
+                }
+                if x + 1 < w {
+                    d = d.min(dist[dn + 1] + DIAG);
+                }
+            }
+            dist[idx] = d.min(32.0);
+        }
+    }
+
+    for d in &mut dist {
+        *d = d.clamp(0.0, 32.0);
+    }
+    dist
+}
+
+pub fn load_target_image(
+    path: &Path,
+    max_resolution: u32,
+    allow_upscale: bool,
+) -> Result<LoadedImage, String> {
     let img = image::open(path)
         .map_err(|e| format!("failed to open image {}: {e}", path.display()))?;
     let (orig_w, orig_h) = img.dimensions();
     let max_dim = orig_w.max(orig_h);
 
-    let resized: DynamicImage = if max_resolution > 0 && max_dim > max_resolution {
+    let (target_w, target_h, filter) = if max_resolution > 0 && max_dim > max_resolution {
         let ratio = max_resolution as f64 / max_dim as f64;
         let new_w = ((orig_w as f64 * ratio).round() as u32).max(1);
         let new_h = ((orig_h as f64 * ratio).round() as u32).max(1);
-        img.resize_exact(new_w, new_h, FilterType::Lanczos3)
+        (new_w, new_h, Some(FilterType::Lanczos3))
+    } else if allow_upscale {
+        let min_target = if max_resolution > 0 {
+            max_resolution.min(768)
+        } else {
+            768
+        };
+        if max_dim > 0 && max_dim < min_target {
+            let ratio = min_target as f64 / max_dim as f64;
+            let new_w = ((orig_w as f64 * ratio).round() as u32).max(1);
+            let new_h = ((orig_h as f64 * ratio).round() as u32).max(1);
+            (new_w, new_h, Some(FilterType::CatmullRom))
+        } else {
+            (orig_w, orig_h, None)
+        }
     } else {
-        img
+        (orig_w, orig_h, None)
     };
 
-    let rgba_img: RgbaImage = resized.to_rgba8();
+    let mut raw_rgba = img.to_rgba8();
+    let raw_has_transparency = raw_rgba.pixels().any(|p| p[3] < 255);
+
+    let rgba_img: RgbaImage = if let Some(filter_type) = filter {
+        if raw_has_transparency {
+            bleed_transparent_rgb(raw_rgba.as_mut(), orig_w, orig_h, 4);
+        }
+        DynamicImage::ImageRgba8(raw_rgba)
+            .resize_exact(target_w, target_h, filter_type)
+            .to_rgba8()
+    } else {
+        raw_rgba
+    };
+
     let (width, height) = rgba_img.dimensions();
     let rgba = rgba_img.into_raw();
 
@@ -143,6 +313,71 @@ mod tests {
             save_preview_png(&p, 8, 8, &canvas, &rgba, false, 64).unwrap();
         }
         assert!(p.is_file());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bleed_transparent_rgb_propagates_interior_color() {
+        // 5x5 image with center pixel opaque red and transparent black surround
+        let mut rgba = vec![0u8; 5 * 5 * 4];
+        let center = (2 * 5 + 2) * 4;
+        rgba[center] = 200;
+        rgba[center + 1] = 40;
+        rgba[center + 2] = 20;
+        rgba[center + 3] = 255;
+
+        bleed_transparent_rgb(&mut rgba, 5, 5, 2);
+
+        // 1px neighbor should receive RGB (200, 40, 20) while keeping alpha = 0
+        let n1 = (2 * 5 + 1) * 4;
+        assert_eq!(rgba[n1], 200);
+        assert_eq!(rgba[n1 + 1], 40);
+        assert_eq!(rgba[n1 + 2], 20);
+        assert_eq!(rgba[n1 + 3], 0);
+        // 2px corner neighbor should also be filled on pass 2
+        let n2 = 0;
+        assert_eq!(rgba[n2], 200);
+        assert_eq!(rgba[n2 + 3], 0);
+    }
+
+    #[test]
+    fn compute_outside_distance_field_measures_chamfer_distance() {
+        let mut rgba = vec![0u8; 7 * 7 * 4];
+        let c = (3 * 7 + 3) * 4;
+        rgba[c + 3] = 255;
+
+        let df = compute_outside_distance_field(&rgba, 7, 7, true);
+        assert_eq!(df[3 * 7 + 3], 0.0);
+        assert!((df[3 * 7 + 4] - 1.0).abs() < 1e-4);
+        assert!((df[4 * 7 + 4] - std::f32::consts::SQRT_2).abs() < 1e-4);
+        assert!((df[3 * 7 + 6] - 3.0).abs() < 1e-4);
+
+        let opaque_df = compute_outside_distance_field(&rgba, 7, 7, false);
+        assert!(opaque_df.iter().all(|&v| v == 0.0));
+    }
+
+    #[test]
+    fn load_target_image_respects_allow_upscale() {
+        let dir = std::env::temp_dir().join("fp_turbo_upscale_test");
+        let _ = fs::create_dir_all(&dir);
+        let p = dir.join("small.png");
+        let mut img = RgbaImage::new(200, 100);
+        for y in 20..80 {
+            for x in 40..160 {
+                img.put_pixel(x, y, Rgba([220, 100, 50, 255]));
+            }
+        }
+        img.save(&p).unwrap();
+
+        let no_up = load_target_image(&p, 1024, false).unwrap();
+        assert_eq!((no_up.width, no_up.height), (200, 100));
+
+        let with_up = load_target_image(&p, 1024, true).unwrap();
+        assert_eq!((with_up.width, with_up.height), (768, 384));
+
+        let capped = load_target_image(&p, 200, true).unwrap();
+        assert_eq!((capped.width, capped.height), (200, 100));
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

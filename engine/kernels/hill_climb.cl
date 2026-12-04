@@ -17,7 +17,8 @@ __kernel void hill_climb_step(
     int force_opaque,
     int posterize_levels,
     uint rng_salt,
-    __global GpuShape *mutants_out
+    __global GpuShape *mutants_out,
+    __global const float *trans_dist
 ) {
     int g = get_group_id(0);
     int seed_idx = g / mutations_per_seed;
@@ -193,7 +194,7 @@ __kernel void hill_climb_step(
         int py = by0 + gy * stride;
         int idx = py * img_w + px;
         if (inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
-            if (target_alpha[idx] >= 16) {
+            if (target_alpha[idx] >= 128) {
                 if (l_fixed_color == 0) {
                     s_tr += target_rgb[idx * 3 + 0];
                     s_tg += target_rgb[idx * 3 + 1];
@@ -205,7 +206,8 @@ __kernel void hill_climb_step(
                 s_e0 += perceptual_energy(canvas_lab[idx], target_lab[idx]);
                 s_cnt += 1.0f;
             } else {
-                s_trans_cnt += 1.0f;
+                float td = trans_dist[idx];
+                s_trans_cnt += (1.0f + 0.65f * td * td);
             }
         }
     }
@@ -277,7 +279,7 @@ __kernel void hill_climb_step(
         int px = bx0 + gx * stride;
         int py = by0 + gy * stride;
         int idx = py * img_w + px;
-        if (target_alpha[idx] >= 16 && inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
+        if (target_alpha[idx] >= 128 && inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
             float nr = inv_a * canvas_rgb[idx * 3 + 0] + af * opt_r;
             float ng = inv_a * canvas_rgb[idx * 3 + 1] + af * opt_g;
             float nb = inv_a * canvas_rgb[idx * 3 + 2] + af * opt_b;
@@ -296,7 +298,8 @@ __kernel void hill_climb_step(
 
     if (lid == 0) {
         float area_scale = (float)(stride * stride);
-        float spill = smem[8][0] * af * 280.0f;
+        float spill_alpha = 0.40f + 0.60f * af;
+        float spill = smem[8][0] * spill_alpha * 420.0f;
         float delta = (smem[0][0] + spill - smem[6][0]) * area_scale;
         GpuShape out_sh;
         out_sh.x = cx;

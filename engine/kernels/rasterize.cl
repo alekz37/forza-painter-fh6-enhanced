@@ -71,7 +71,7 @@ __kernel void compute_target_gradients(
     if (px >= img_w || py >= img_h) return;
 
     int idx = py * img_w + px;
-    if (px == 0 || py == 0 || px >= img_w - 1 || py >= img_h - 1 || target_alpha[idx] == 0) {
+    if (px == 0 || py == 0 || px >= img_w - 1 || py >= img_h - 1 || target_alpha[idx] < 128) {
         grad_angle_deg[idx] = 0.0f;
         grad_mag[idx] = 0.0f;
         return;
@@ -79,16 +79,16 @@ __kernel void compute_target_gradients(
 
     int xm = px - 1, xp = px + 1;
     int ym = py - 1, yp = py + 1;
-    uchar a_ok =
-        target_alpha[ym * img_w + xm] &
-        target_alpha[ym * img_w + px] &
-        target_alpha[ym * img_w + xp] &
-        target_alpha[py * img_w + xm] &
-        target_alpha[py * img_w + xp] &
-        target_alpha[yp * img_w + xm] &
-        target_alpha[yp * img_w + px] &
-        target_alpha[yp * img_w + xp];
-    if (a_ok == 0) {
+    bool a_ok =
+        (target_alpha[ym * img_w + xm] >= 128) &&
+        (target_alpha[ym * img_w + px] >= 128) &&
+        (target_alpha[ym * img_w + xp] >= 128) &&
+        (target_alpha[py * img_w + xm] >= 128) &&
+        (target_alpha[py * img_w + xp] >= 128) &&
+        (target_alpha[yp * img_w + xm] >= 128) &&
+        (target_alpha[yp * img_w + px] >= 128) &&
+        (target_alpha[yp * img_w + xp] >= 128);
+    if (!a_ok) {
         grad_angle_deg[idx] = 0.0f;
         grad_mag[idx] = 0.0f;
         return;
@@ -182,7 +182,7 @@ __kernel void mark_visible_shapes(
     int py = get_global_id(1);
     if (px >= img_w || py >= img_h) return;
     int idx = py * img_w + px;
-    if (target_alpha[idx] == 0) return;
+    if (target_alpha[idx] < 128) return;
 
     float trans = 1.0f;
     for (int s_i = num_shapes - 1; s_i >= 0; --s_i) {
