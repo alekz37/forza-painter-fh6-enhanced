@@ -2,9 +2,9 @@
 
 ## v2.0.0 / 2026-12-04
 
+- **Native OpenCL GPU Generator (`forza-painter-turbo`) — 26× to 47.2× faster than Legacy** — Replaced the CPU/GPU-alternating pipeline with a 100% VRAM-resident Rust + OpenCL C engine (`PCG32` RNG, GPU prefix-sum CDF importance sampling, Top-K disjoint spatial batching up to 8 layers/step, surgical 6-round hill-climb, Oklab perceptual energy, atomic GPU occlusion culling, and distance-weighted alpha contour protection). On RTX 4080 SUPER (500 layers, `balanced` profile): `bench_logo` drops from `70.36 s` to **`1.49 s`** (**47.2× faster**, **+1.22 dB PSNR**, **3.0× lower `ΔE`**), `bench_scene` from `65.90 s` to **`1.51 s`** (**43.6× faster**), and `bench_sprite` from `43.19 s` to **`1.66 s`** (**26.0× faster**, **+1.36 dB PSNR**, **2.8× lower `ΔE`**); full 1800-layer `1400×1400` runs complete in **`4.06–4.46 s`** (`2.25–2.48 ms/layer` vs ~4 minutes on Legacy). The legacy generator remains available as a fallback.
 - **Liquid Glass UI (Edge WebView2)** — Replaced the legacy Tkinter interface with a modern Liquid Glass desktop UI (`pywebview` + WebView2) featuring Generate JSON, Import FH6, Region Paint, Text Vinyl, and Export tabs, plus an interactive in-game vinyl preview modal.
-- **Native OpenCL GPU Generator (`forza-painter-turbo`)** — Bundled and optimized the Rust + OpenCL GPU generator (~1.5x faster pipeline, distance-weighted alpha contour protection, and transparent PNG bleed prevention) with automatic fallback to the legacy generator.
-- **Quality-per-layer precision** — Added edge-aligned sampling, surgical hill-climb, and occlusion recycling.
+- **Windows stability & anti-TDR** — Added `< 50 ms` kernel chunking, async preview PNG saving, and Windows file-lock retry/backoff.
 
 ## v1.9.7 / 2026-11-16
 
