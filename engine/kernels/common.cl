@@ -1,0 +1,102 @@
+// Common structs, RNG, color space, and FH6 rotated-ellipse math.
+
+#ifndef M_PI_F
+#define M_PI_F 3.14159265358979323846f
+#endif
+
+typedef struct __attribute__((aligned(16))) {
+    int x;
+    int y;
+    int w;
+    int h;
+    int rot_deg;
+    int shape_type; // 1 = rectangle, 16 = rotated ellipse
+    uchar r;
+    uchar g;
+    uchar b;
+    uchar a;
+    float delta;
+    int bx0;
+    int by0;
+    int bx1;
+    int by1;
+} GpuShape;
+
+inline uint pcg32_hash(uint state) {
+    state = state * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+inline uint rng_next(uint *state) {
+    *state = (*state) * 747796405u + 2891336453u;
+    uint word = (((*state) >> (((*state) >> 28u) + 4u)) ^ (*state)) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+inline float rng_f01(uint *state) {
+    return (float)(rng_next(state) & 0x00FFFFFFu) * (1.0f / 16777216.0f);
+}
+
+inline float srgb_to_linear_c(float u) {
+    float x = u * (1.0f / 255.0f);
+    return (x <= 0.04045f) ? (x * (1.0f / 12.92f)) : native_powr((x + 0.055f) * (1.0f / 1.055f), 2.4f);
+}
+
+inline float3 rgb255_to_oklab(float r, float g, float b) {
+    float lr = srgb_to_linear_c(clamp(r, 0.0f, 255.0f));
+    float lg = srgb_to_linear_c(clamp(g, 0.0f, 255.0f));
+    float lb = srgb_to_linear_c(clamp(b, 0.0f, 255.0f));
+
+    float l = 0.4122214708f * lr + 0.5363325363f * lg + 0.0514459929f * lb;
+    float m = 0.2119034982f * lr + 0.6806995451f * lg + 0.1073969566f * lb;
+    float s = 0.0883024619f * lr + 0.2817188376f * lg + 0.6299787005f * lb;
+
+    float l_ = cbrt(fmax(l, 0.0f));
+    float m_ = cbrt(fmax(m, 0.0f));
+    float s_ = cbrt(fmax(s, 0.0f));
+
+    float L = 0.2104542553f * l_ + 0.7936177850f * m_ - 0.0040720468f * s_;
+    float A = 1.9779984951f * l_ - 2.4285922050f * m_ + 0.4505937099f * s_;
+    float B = 0.0259040371f * l_ + 0.7827717662f * m_ - 0.8086757660f * s_;
+    return (float3)(L * 100.0f, A * 100.0f, B * 100.0f);
+}
+
+inline float oklab_dist(float3 a, float3 b) {
+    float3 d = a - b;
+    return native_sqrt(dot(d, d));
+}
+
+inline void ellipse_bbox(
+    int cx, int cy, int w, int h, int rot_deg,
+    int img_w, int img_h,
+    int *bx0, int *by0, int *bx1, int *by1
+) {
+    float theta = (float)rot_deg * (M_PI_F / 180.0f);
+    float s = sin(theta);
+    float c = cos(theta);
+    float fw = (float)w;
+    float fh = (float)h;
+    int hx = (int)ceil(native_sqrt(fw * fw * c * c + fh * fh * s * s)) + 1;
+    int hy = (int)ceil(native_sqrt(fw * fw * s * s + fh * fh * c * c)) + 1;
+    *bx0 = max(0, cx - hx);
+    *by0 = max(0, cy - hy);
+    *bx1 = min(img_w - 1, cx + hx);
+    *by1 = min(img_h - 1, cy + hy);
+}
+
+inline bool inside_fh6_ellipse(
+    int px, int py,
+    int cx, int cy, float inv_w2, float inv_h2, float s, float c
+) {
+    float dx = (float)(px - cx);
+    float dy = (float)(py - cy);
+    float uw = dx * c + dy * s;
+    float uh = dx * s - dy * c;
+    return (uw * uw * inv_w2 + uh * uh * inv_h2) <= 1.0f;
+}
+
+inline float quantize_channel(float val, int posterize_levels) {
+    (void)posterize_levels;
+    return round(clamp(val, 0.0f, 255.0f));
+}

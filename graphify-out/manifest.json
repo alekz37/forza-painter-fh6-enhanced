@@ -24,9 +24,9 @@
     "semantic_hash": ""
   },
   "src/app.py": {
-    "mtime": 1796408441.5009174,
-    "seen": 1796408567.966563,
-    "ast_hash": "7688c624d02e975f2ad32628d3120bc1",
+    "mtime": 1796410461.0622065,
+    "seen": 1796410481.3712583,
+    "ast_hash": "5c48670f945fae0c6f1590b87283c187",
     "semantic_hash": ""
   },
   "src/app_config.py": {
@@ -108,9 +108,9 @@
     "semantic_hash": ""
   },
   "src/generator_backend.py": {
-    "mtime": 1796408441.597442,
-    "seen": 1796408567.966563,
-    "ast_hash": "e885b6d0389f999c19f5701a1decdc0e",
+    "mtime": 1796410330.4488525,
+    "seen": 1796410481.3747663,
+    "ast_hash": "1bda94a5aeb18155492eb5b4c16f8638",
     "semantic_hash": ""
   },
   "src/geometry_json.py": {
@@ -126,9 +126,9 @@
     "semantic_hash": ""
   },
   "src/i18n.py": {
-    "mtime": 1796408441.620462,
-    "seen": 1796408567.966563,
-    "ast_hash": "235fbf520a709f9afabbd0a32d058095",
+    "mtime": 1796410330.4778264,
+    "seen": 1796410481.3747663,
+    "ast_hash": "b21fe14f917d4526e702797f501ba5f7",
     "semantic_hash": ""
   },
   "src/internal_classes.py": {
@@ -360,9 +360,9 @@
     "semantic_hash": ""
   },
   "src/ui_preferences.py": {
-    "mtime": 1796408441.6726377,
-    "seen": 1796408567.966563,
-    "ast_hash": "f38fbfb48bdc6fd511625e83b30a81d5",
+    "mtime": 1796410330.4642494,
+    "seen": 1796410481.383787,
+    "ast_hash": "a38bbb36a24b2b72785698905187a1fd",
     "semantic_hash": ""
   },
   "src/utils.py": {
@@ -8991,6 +8991,216 @@
     "mtime": 1796408459.7599285,
     "seen": 1796408567.9680288,
     "ast_hash": "333c3cee3c75cacbe8b910e4c3642b3c",
+    "semantic_hash": ""
+  },
+  ".specify/init-options.json": {
+    "mtime": 1796408571.4446602,
+    "seen": 1796410481.3702564,
+    "ast_hash": "df4bb6c7cdb1ec8d6c239a74ea62aa1b",
+    "semantic_hash": ""
+  },
+  ".specify/integration.json": {
+    "mtime": 1796408571.1250546,
+    "seen": 1796410481.3702564,
+    "ast_hash": "5c8cddfe8f039d9ae7cd4dad982a7269",
+    "semantic_hash": ""
+  },
+  ".specify/integrations/gemini.manifest.json": {
+    "mtime": 1796408571.1143324,
+    "seen": 1796410481.3702564,
+    "ast_hash": "df17f865429ced872dabba111d77b106",
+    "semantic_hash": ""
+  },
+  ".specify/integrations/speckit.manifest.json": {
+    "mtime": 1796408571.4102101,
+    "seen": 1796410481.3702564,
+    "ast_hash": "22399fb35610d3b60de8fd7bfe5d132c",
+    "semantic_hash": ""
+  },
+  ".specify/memory/.constitution-template.json": {
+    "mtime": 1796408571.4546,
+    "seen": 1796410481.3702564,
+    "ast_hash": "7e3332a78cec1722b4351c6bf52dfc51",
+    "semantic_hash": ""
+  },
+  ".specify/scripts/powershell/check-prerequisites.ps1": {
+    "mtime": 1796408571.2774127,
+    "seen": 1796410481.3702564,
+    "ast_hash": "b4fc726a49b4b41cbaeffa4983e7e371",
+    "semantic_hash": ""
+  },
+  ".specify/scripts/powershell/common.ps1": {
+    "mtime": 1796408571.2919393,
+    "seen": 1796410481.3702564,
+    "ast_hash": "2ae64003539cc9ebae36bf2e5f430300",
+    "semantic_hash": ""
+  },
+  ".specify/scripts/powershell/create-new-feature.ps1": {
+    "mtime": 1796408571.3079739,
+    "seen": 1796410481.3702564,
+    "ast_hash": "ba7f4efc4151a43378557a691198c734",
+    "semantic_hash": ""
+  },
+  ".specify/scripts/powershell/markdown_sections.py": {
+    "mtime": 1796408571.3566449,
+    "seen": 1796410481.3702564,
+    "ast_hash": "290df102ffed13d8d01b534b5f346ab6",
+    "semantic_hash": ""
+  },
+  ".specify/scripts/powershell/resolve-template.ps1": {
+    "mtime": 1796408571.324071,
+    "seen": 1796410481.3702564,
+    "ast_hash": "6f12640dd9dd7200e15605b50a43619e",
+    "semantic_hash": ""
+  },
+  ".specify/scripts/powershell/setup-plan.ps1": {
+    "mtime": 1796408571.3321378,
+    "seen": 1796410481.3702564,
+    "ast_hash": "9997a1c82ef96acbfb6b224ad5285070",
+    "semantic_hash": ""
+  },
+  ".specify/scripts/powershell/setup-tasks.ps1": {
+    "mtime": 1796408571.3396509,
+    "seen": 1796410481.3702564,
+    "ast_hash": "ad27cd965e1393e551d446958703e3c2",
+    "semantic_hash": ""
+  },
+  ".specify/workflows/speckit/workflow.yml": {
+    "mtime": 1795801132.2321963,
+    "seen": 1796410481.3702564,
+    "ast_hash": "7286e2a3660b3c71fdcbfd2f751f2bce",
+    "semantic_hash": ""
+  },
+  ".specify/workflows/workflow-registry.json": {
+    "mtime": 1796408571.44066,
+    "seen": 1796410481.3702564,
+    "ast_hash": "ea093f725ef82c4c74c8f8b817908192",
+    "semantic_hash": ""
+  },
+  "engine/Cargo.toml": {
+    "mtime": 1796409822.641042,
+    "seen": 1796410481.3702564,
+    "ast_hash": "a6987a9f57809200e971f5939fe63ff7",
+    "semantic_hash": ""
+  },
+  "engine/src/batch_select.rs": {
+    "mtime": 1796410249.864703,
+    "seen": 1796410481.3702564,
+    "ast_hash": "c2ab9e496aa595087bffef8143abf929",
+    "semantic_hash": ""
+  },
+  "engine/src/cli.rs": {
+    "mtime": 1796410249.8781278,
+    "seen": 1796410481.3702564,
+    "ast_hash": "ce60d3521ef0ff40042fdd22b2b5606d",
+    "semantic_hash": ""
+  },
+  "engine/src/gpu_engine.rs": {
+    "mtime": 1796410200.542796,
+    "seen": 1796410481.3702564,
+    "ast_hash": "6d8f0e3b345f3fb51816b1c9b0020125",
+    "semantic_hash": ""
+  },
+  "engine/src/image_io.rs": {
+    "mtime": 1796409854.9686549,
+    "seen": 1796410481.3702564,
+    "ast_hash": "f0d739c13330c51c45260368cfc525be",
+    "semantic_hash": ""
+  },
+  "engine/src/ini.rs": {
+    "mtime": 1796409822.657473,
+    "seen": 1796410481.3702564,
+    "ast_hash": "57eec319ca1b75b4608d426532d2be1e",
+    "semantic_hash": ""
+  },
+  "engine/src/json_io.rs": {
+    "mtime": 1796409822.666492,
+    "seen": 1796410481.3702564,
+    "ast_hash": "94412cdbf2e93f3f33b7c3e923e8967f",
+    "semantic_hash": ""
+  },
+  "engine/src/main.rs": {
+    "mtime": 1796410200.556817,
+    "seen": 1796410481.3702564,
+    "ast_hash": "0d73f5abc3b23883f83025132f47af8e",
+    "semantic_hash": ""
+  },
+  "engine/src/opencl_ffi.rs": {
+    "mtime": 1796409854.9786403,
+    "seen": 1796410481.3702564,
+    "ast_hash": "b221c606e570cd9bebddc8b9b3364d9c",
+    "semantic_hash": ""
+  },
+  "tests/benchmarks/bench_generators.py": {
+    "mtime": 1796410097.7733397,
+    "seen": 1796410481.384787,
+    "ast_hash": "da1440c3acfa330779b84374da75224c",
+    "semantic_hash": ""
+  },
+  "tests/test_turbo_engine_contract.py": {
+    "mtime": 1796410352.0921948,
+    "seen": 1796410481.3892891,
+    "ast_hash": "458e345e12ac6d807f33aed5dcb577d8",
+    "semantic_hash": ""
+  },
+  ".specify/memory/constitution.md": {
+    "mtime": 1796409754.1904643,
+    "seen": 1796410481.3892891,
+    "ast_hash": "b636ceb8cd3b157c14317f1a75e1c343",
+    "semantic_hash": ""
+  },
+  ".specify/templates/checklist-template.md": {
+    "mtime": 1796408571.3631537,
+    "seen": 1796410481.3892891,
+    "ast_hash": "06e9d0aeae85766596a07ce8ae8d7744",
+    "semantic_hash": ""
+  },
+  ".specify/templates/constitution-template.md": {
+    "mtime": 1796408571.3716598,
+    "seen": 1796410481.3892891,
+    "ast_hash": "dcefb6b60e7cb3db2e966977b6f02f18",
+    "semantic_hash": ""
+  },
+  ".specify/templates/plan-template.md": {
+    "mtime": 1796408571.378167,
+    "seen": 1796410481.3892891,
+    "ast_hash": "d96fabb858b0e6d4fdb4b93e905f8205",
+    "semantic_hash": ""
+  },
+  ".specify/templates/spec-template.md": {
+    "mtime": 1796408571.3871844,
+    "seen": 1796410481.3892891,
+    "ast_hash": "45ac8538bc1220324c9f0d610145b53f",
+    "semantic_hash": ""
+  },
+  ".specify/templates/tasks-template.md": {
+    "mtime": 1796408571.3936884,
+    "seen": 1796410481.3892891,
+    "ast_hash": "b8ed482dd2103953e4f871e0ed12d4bd",
+    "semantic_hash": ""
+  },
+  "specs/001-native-gpu-engine/benchmark-baseline.md": {
+    "mtime": 1796410461.0848193,
+    "seen": 1796410481.391294,
+    "ast_hash": "1c1e5cbd4ad0d3c89535b1fcbd37ea1a",
+    "semantic_hash": ""
+  },
+  "specs/001-native-gpu-engine/plan.md": {
+    "mtime": 1796409754.2089484,
+    "seen": 1796410481.391294,
+    "ast_hash": "aa19b8a253f006dbcd3bfd49a67c57a4",
+    "semantic_hash": ""
+  },
+  "specs/001-native-gpu-engine/spec.md": {
+    "mtime": 1796409754.201562,
+    "seen": 1796410481.391294,
+    "ast_hash": "aa8fc595e1ba063acc14aa2fabbabb57",
+    "semantic_hash": ""
+  },
+  "specs/001-native-gpu-engine/tasks.md": {
+    "mtime": 1796410461.1028647,
+    "seen": 1796410481.391294,
+    "ast_hash": "23e00278069e9d91805b0872437407ff",
     "semantic_hash": ""
   }
 }

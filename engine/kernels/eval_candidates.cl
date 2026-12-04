@@ -1,0 +1,343 @@
+// GPU-side candidate generation, optimal color solver, and Oklab DeltaE scoring.
+
+#define EVAL_WG_SIZE 64
+
+__kernel void generate_and_eval_candidates(
+    __global const float *target_rgb,
+    __global const float3 *target_lab,
+    __global const uchar *target_alpha,
+    __global const float *canvas_rgb,
+    __global const float3 *canvas_lab,
+    __global const float *error_cdf,
+    int grid_size,
+    float importance_ratio,
+    int img_w,
+    int img_h,
+    int cur_layer,
+    int stop_at,
+    int force_opaque,
+    int posterize_levels,
+    uint seed_lo,
+    uint seed_hi,
+    int candidate_offset,
+    __global GpuShape *candidates_out
+) {
+    int g = get_group_id(0);
+    int lid = get_local_id(0);
+
+    __local int l_cx, l_cy, l_w, l_h, l_rot;
+    __local int l_bx0, l_by0, l_bx1, l_by1, l_stride, l_nx, l_sample_count;
+    __local float l_inv_w2, l_inv_h2, l_sn, l_cs;
+    __local float l_opt_r[4], l_opt_g[4], l_opt_b[4], l_alphas[4];
+    __local int l_num_alphas;
+
+    __local float smem[8][EVAL_WG_SIZE];
+
+    if (lid == 0) {
+        int cand_id = candidate_offset + g;
+        uint rng = pcg32_hash(seed_lo ^ ((uint)cur_layer * 0x9E3779B9u) ^ ((uint)cand_id * 0x85EBCA6Bu));
+        rng ^= pcg32_hash(seed_hi ^ ((uint)cand_id * 0xC2B2AE35u));
+        rng_next(&rng);
+
+        float use_imp = rng_f01(&rng);
+        int cx, cy;
+        if (grid_size > 0 && use_imp < importance_ratio) {
+            float u = rng_f01(&rng);
+            int total_cells = grid_size * grid_size;
+            int lo = 0;
+            int hi = total_cells - 1;
+            while (lo < hi) {
+                int mid = (lo + hi) >> 1;
+                if (error_cdf[mid] < u) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            int cell_y = lo / grid_size;
+            int cell_x = lo - cell_y * grid_size;
+            float cw = (float)img_w / (float)grid_size;
+            float ch = (float)img_h / (float)grid_size;
+            cx = clamp((int)(((float)cell_x + rng_f01(&rng)) * cw), 0, img_w - 1);
+            cy = clamp((int)(((float)cell_y + rng_f01(&rng)) * ch), 0, img_h - 1);
+        } else {
+            cx = clamp((int)(rng_f01(&rng) * (float)img_w), 0, img_w - 1);
+            cy = clamp((int)(rng_f01(&rng) * (float)img_h), 0, img_h - 1);
+        }
+
+        float progress = (stop_at > 0) ? clamp((float)cur_layer / (float)stop_at, 0.0f, 1.0f) : 0.0f;
+        float max_dim = (float)max(img_w, img_h);
+        // Multi-scale log-uniform radii: macro early, mix of fine (1..48px) and medium later.
+        float r_min = 1.0f;
+        float mode_u = rng_f01(&rng);
+        float r_max;
+        if (mode_u < 0.10f) {
+            r_max = max(12.0f, max_dim * 0.45f);
+        } else if (mode_u < 0.55f) {
+            r_max = max(8.0f, max_dim * mix(0.35f, 0.08f, progress));
+        } else {
+            r_max = max(6.0f, max_dim * mix(0.12f, 0.025f, progress));
+        }
+        float log_min = log(r_min);
+        float log_max = log(max(r_min + 1.0f, r_max));
+        int ew = max(1, (int)round(exp(mix(log_min, log_max, rng_f01(&rng)))));
+        int eh = max(1, (int)round(exp(mix(log_min, log_max, rng_f01(&rng)))));
+        int rot = ((int)(rng_f01(&rng) * 360.0f)) % 360;
+
+        int bx0, by0, bx1, by1;
+        ellipse_bbox(cx, cy, ew, eh, rot, img_w, img_h, &bx0, &by0, &bx1, &by1);
+        int bw = max(1, bx1 - bx0 + 1);
+        int bh = max(1, by1 - by0 + 1);
+        int area = bw * bh;
+        int stride = 1;
+        if (area > 4096) {
+            stride = clamp((int)ceil(native_sqrt((float)area / 4096.0f)), 1, 12);
+        }
+        int nx = (bw + stride - 1) / stride;
+        int ny = (bh + stride - 1) / stride;
+
+        float theta = (float)rot * (M_PI_F / 180.0f);
+        l_cx = cx;
+        l_cy = cy;
+        l_w = ew;
+        l_h = eh;
+        l_rot = rot;
+        l_bx0 = bx0;
+        l_by0 = by0;
+        l_bx1 = bx1;
+        l_by1 = by1;
+        l_stride = stride;
+        l_nx = nx;
+        l_sample_count = nx * ny;
+        l_inv_w2 = 1.0f / ((float)ew * (float)ew);
+        l_inv_h2 = 1.0f / ((float)eh * (float)eh);
+        l_sn = sin(theta);
+        l_cs = cos(theta);
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+
+    int scount = l_sample_count;
+    int nx = l_nx;
+    int stride = l_stride;
+    int bx0 = l_bx0;
+    int by0 = l_by0;
+    int cx = l_cx;
+    int cy = l_cy;
+    float inv_w2 = l_inv_w2;
+    float inv_h2 = l_inv_h2;
+    float sn = l_sn;
+    float cs = l_cs;
+
+    float s_tr = 0.0f, s_tg = 0.0f, s_tb = 0.0f;
+    float s_cr = 0.0f, s_cg = 0.0f, s_cb = 0.0f;
+    float s_e0 = 0.0f, s_cnt = 0.0f;
+
+    for (int k = lid; k < scount; k += EVAL_WG_SIZE) {
+        int gy = k / nx;
+        int gx = k - gy * nx;
+        int px = bx0 + gx * stride;
+        int py = by0 + gy * stride;
+        int idx = py * img_w + px;
+        if (target_alpha[idx] > 0 && inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
+            s_tr += target_rgb[idx * 3 + 0];
+            s_tg += target_rgb[idx * 3 + 1];
+            s_tb += target_rgb[idx * 3 + 2];
+            s_cr += canvas_rgb[idx * 3 + 0];
+            s_cg += canvas_rgb[idx * 3 + 1];
+            s_cb += canvas_rgb[idx * 3 + 2];
+            s_e0 += oklab_dist(canvas_lab[idx], target_lab[idx]);
+            s_cnt += 1.0f;
+        }
+    }
+
+    smem[0][lid] = s_tr;
+    smem[1][lid] = s_tg;
+    smem[2][lid] = s_tb;
+    smem[3][lid] = s_cr;
+    smem[4][lid] = s_cg;
+    smem[5][lid] = s_cb;
+    smem[6][lid] = s_e0;
+    smem[7][lid] = s_cnt;
+    barrier(CLK_LOCAL_MEM_FENCE);
+
+    for (int off = EVAL_WG_SIZE >> 1; off > 0; off >>= 1) {
+        if (lid < off) {
+            for (int c = 0; c < 8; ++c) {
+                smem[c][lid] += smem[c][lid + off];
+            }
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+
+    if (lid == 0) {
+        float cnt = smem[7][0];
+        if (cnt < 1.0f) {
+            l_num_alphas = 0;
+        } else {
+            float tr = smem[0][0], tg = smem[1][0], tb = smem[2][0];
+            float cr = smem[3][0], cg = smem[4][0], cb = smem[5][0];
+            if (force_opaque) {
+                l_num_alphas = 1;
+                l_alphas[0] = 255.0f;
+                l_opt_r[0] = quantize_channel(tr / cnt, posterize_levels);
+                l_opt_g[0] = quantize_channel(tg / cnt, posterize_levels);
+                l_opt_b[0] = quantize_channel(tb / cnt, posterize_levels);
+            } else {
+                const float cand_a[4] = {96.0f, 160.0f, 224.0f, 255.0f};
+                l_num_alphas = 4;
+                for (int m = 0; m < 4; ++m) {
+                    float a_u8 = cand_a[m];
+                    float af = a_u8 * (1.0f / 255.0f);
+                    float inv_a = 1.0f - af;
+                    l_alphas[m] = a_u8;
+                    l_opt_r[m] = quantize_channel((tr - inv_a * cr) / (af * cnt), posterize_levels);
+                    l_opt_g[m] = quantize_channel((tg - inv_a * cg) / (af * cnt), posterize_levels);
+                    l_opt_b[m] = quantize_channel((tb - inv_a * cb) / (af * cnt), posterize_levels);
+                }
+            }
+        }
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+
+    int num_alphas = l_num_alphas;
+    if (num_alphas == 0) {
+        if (lid == 0) {
+            GpuShape empty_sh;
+            empty_sh.x = cx;
+            empty_sh.y = cy;
+            empty_sh.w = l_w;
+            empty_sh.h = l_h;
+            empty_sh.rot_deg = l_rot;
+            empty_sh.shape_type = 16;
+            empty_sh.r = 0;
+            empty_sh.g = 0;
+            empty_sh.b = 0;
+            empty_sh.a = 0;
+            empty_sh.delta = 1e30f;
+            empty_sh.bx0 = l_bx0;
+            empty_sh.by0 = l_by0;
+            empty_sh.bx1 = l_bx1;
+            empty_sh.by1 = l_by1;
+            candidates_out[candidate_offset + g] = empty_sh;
+        }
+        return;
+    }
+
+    float err_m[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    for (int k = lid; k < scount; k += EVAL_WG_SIZE) {
+        int gy = k / nx;
+        int gx = k - gy * nx;
+        int px = bx0 + gx * stride;
+        int py = by0 + gy * stride;
+        int idx = py * img_w + px;
+        if (target_alpha[idx] > 0 && inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
+            float cr = canvas_rgb[idx * 3 + 0];
+            float cg = canvas_rgb[idx * 3 + 1];
+            float cb = canvas_rgb[idx * 3 + 2];
+            float3 tlab = target_lab[idx];
+            for (int m = 0; m < num_alphas; ++m) {
+                float af = l_alphas[m] * (1.0f / 255.0f);
+                float inv_a = 1.0f - af;
+                float nr = inv_a * cr + af * l_opt_r[m];
+                float ng = inv_a * cg + af * l_opt_g[m];
+                float nb = inv_a * cb + af * l_opt_b[m];
+                err_m[m] += oklab_dist(rgb255_to_oklab(nr, ng, nb), tlab);
+            }
+        }
+    }
+
+    for (int m = 0; m < num_alphas; ++m) {
+        smem[m][lid] = err_m[m];
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+
+    for (int off = EVAL_WG_SIZE >> 1; off > 0; off >>= 1) {
+        if (lid < off) {
+            for (int m = 0; m < num_alphas; ++m) {
+                smem[m][lid] += smem[m][lid + off];
+            }
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+
+    if (lid == 0) {
+        float e0 = smem[6][0];
+        float area_scale = (float)(stride * stride);
+        int best_m = 0;
+        float best_delta = (smem[0][0] - e0) * area_scale;
+        for (int m = 1; m < num_alphas; ++m) {
+            float d = (smem[m][0] - e0) * area_scale;
+            if (d < best_delta) {
+                best_delta = d;
+                best_m = m;
+            }
+        }
+        GpuShape out_sh;
+        out_sh.x = cx;
+        out_sh.y = cy;
+        out_sh.w = l_w;
+        out_sh.h = l_h;
+        out_sh.rot_deg = l_rot;
+        out_sh.shape_type = 16;
+        out_sh.r = (uchar)clamp(l_opt_r[best_m], 0.0f, 255.0f);
+        out_sh.g = (uchar)clamp(l_opt_g[best_m], 0.0f, 255.0f);
+        out_sh.b = (uchar)clamp(l_opt_b[best_m], 0.0f, 255.0f);
+        out_sh.a = (uchar)clamp(l_alphas[best_m], 0.0f, 255.0f);
+        out_sh.delta = best_delta;
+        out_sh.bx0 = l_bx0;
+        out_sh.by0 = l_by0;
+        out_sh.bx1 = l_bx1;
+        out_sh.by1 = l_by1;
+        candidates_out[candidate_offset + g] = out_sh;
+    }
+}
+
+// Reduce N candidates to Top-M best per chunk (1 work-group per chunk of 64 candidates)
+__kernel void reduce_best_per_chunk(
+    __global const GpuShape *candidates,
+    int total_candidates,
+    __global GpuShape *reduced_out
+) {
+    int g = get_group_id(0);
+    int lid = get_local_id(0);
+    int start = g * 64;
+    int end = min(total_candidates, start + 64);
+
+    __local float l_delta[EVAL_WG_SIZE];
+    __local int l_idx[EVAL_WG_SIZE];
+
+    float best_d = 1e30f;
+    int best_i = -1;
+    for (int i = start + lid; i < end; i += EVAL_WG_SIZE) {
+        float d = candidates[i].delta;
+        if (d < best_d) {
+            best_d = d;
+            best_i = i;
+        }
+    }
+    l_delta[lid] = best_d;
+    l_idx[lid] = best_i;
+    barrier(CLK_LOCAL_MEM_FENCE);
+
+    for (int off = EVAL_WG_SIZE >> 1; off > 0; off >>= 1) {
+        if (lid < off) {
+            if (l_delta[lid + off] < l_delta[lid]) {
+                l_delta[lid] = l_delta[lid + off];
+                l_idx[lid] = l_idx[lid + off];
+            }
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+
+    if (lid == 0) {
+        int win = l_idx[0];
+        if (win >= 0) {
+            reduced_out[g] = candidates[win];
+        } else {
+            GpuShape empty_sh;
+            empty_sh.delta = 1e30f;
+            empty_sh.a = 0;
+            reduced_out[g] = empty_sh;
+        }
+    }
+}

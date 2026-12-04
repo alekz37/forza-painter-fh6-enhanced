@@ -1,0 +1,238 @@
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+#[derive(Debug, Clone)]
+pub struct GeneratorSettings {
+    pub max_preview_size: u32,
+    pub max_resolution: u32,
+    pub max_threads: u32,
+    pub mutated_samples: u32,
+    pub enable_progressive_sampling: bool,
+    pub progressive_sampling_start: u32,
+    pub progressive_sampling_end: u32,
+    pub progressive_sampling_transition: u32,
+    pub progressive_sampling_curve: String,
+    pub error_grid_size: u32,
+    pub force_opaque_shapes: bool,
+    pub posterize_levels: u32,
+    pub preview_every: u32,
+    pub random_samples: u32,
+    pub preprocess_mode: String,
+    pub save_at: BTreeSet<u32>,
+    pub save_every: u32,
+    pub stop_at: u32,
+}
+
+impl Default for GeneratorSettings {
+    fn default() -> Self {
+        let mut save_at = BTreeSet::new();
+        for v in [300, 600, 900, 1200, 1500, 1800] {
+            save_at.insert(v);
+        }
+        Self {
+            max_preview_size: 500,
+            max_resolution: 1400,
+            max_threads: 0,
+            mutated_samples: 5000,
+            enable_progressive_sampling: false,
+            progressive_sampling_start: 60000,
+            progressive_sampling_end: 180000,
+            progressive_sampling_transition: 500,
+            progressive_sampling_curve: "linear".to_string(),
+            error_grid_size: 64,
+            force_opaque_shapes: false,
+            posterize_levels: 20,
+            preview_every: 50,
+            random_samples: 120000,
+            preprocess_mode: "none".to_string(),
+            save_at,
+            save_every: 50,
+            stop_at: 1800,
+        }
+    }
+}
+
+impl GeneratorSettings {
+    pub fn from_ini_file(path: &Path) -> Result<Self, String> {
+        let content = fs::read_to_string(path)
+            .map_err(|e| format!("failed to read settings {}: {e}", path.display()))?;
+        Ok(Self::from_ini_str(&content))
+    }
+
+    pub fn from_ini_str(content: &str) -> Self {
+        let mut cfg = Self::default();
+        for raw_line in content.lines() {
+            let line = raw_line.trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+                continue;
+            }
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
+            let key = k.trim();
+            let val = v.trim();
+            match key {
+                "maxPreviewSize" => {
+                    if let Ok(n) = val.parse::<u32>() {
+                        cfg.max_preview_size = n.max(32);
+                    }
+                }
+                "maxResolution" => {
+                    if let Ok(n) = val.parse::<u32>() {
+                        cfg.max_resolution = n.max(32);
+                    }
+                }
+                "maxThreads" => {
+                    if let Ok(n) = val.parse::<u32>() {
+                        cfg.max_threads = n;
+                    }
+                }
+                "mutatedSamples" => {
+                    if let Ok(n) = val.parse::<u32>() {
+                        cfg.mutated_samples = n;
+                    }
+                }
+                "enableProgressiveSampling" => {
+                    cfg.enable_progressive_sampling = parse_bool(val);
+                }
+                "progressiveSamplingStart" => {
+                    if let Ok(n) = val.parse::<u32>() {
+                        cfg.progressive_sampling_start = n.max(64);
+                    }
+                }
+                "progressiveSamplingEnd" => {
+                    if let Ok(n) = val.parse::<u32>() {
+                        cfg.progressive_sampling_end = n.max(64);
+                    }
+                }
+                "progressiveSamplingTransition" => {
+                    if let Ok(n) = val.parse::<u32>() {
+                        cfg.progressive_sampling_transition = n.max(1);
+                    }
+                }
+                "progressiveSamplingCurve" => {
+                    if !val.is_empty() {
+                        cfg.progressive_sampling_curve = val.to_ascii_lowercase();
+                    }
+                }
+                "errorGridSize" => {
+                    if let Ok(n) = val.parse::<u32>() {
+                        cfg.error_grid_size = n.clamp(16, 128);
+                    }
+                }
+                "forceOpaqueShapes" => {
+                    cfg.force_opaque_shapes = parse_bool(val);
+                }
+                "posterizeLevels" => {
+                    if let Ok(n) = val.parse::<u32>() {
+                        cfg.posterize_levels = n;
+                    }
+                }
+                "previewEvery" => {
+                    if let Ok(n) = val.parse::<u32>() {
+                        cfg.preview_every = n;
+                    }
+                }
+                "randomSamples" => {
+                    if let Ok(n) = val.parse::<u32>() {
+                        cfg.random_samples = n.max(64);
+                    }
+                }
+                "preprocessMode" => {
+                    if !val.is_empty() {
+                        cfg.preprocess_mode = val.to_ascii_lowercase();
+                    }
+                }
+                "saveAt" => {
+                    let mut set = BTreeSet::new();
+                    for part in val.split(',') {
+                        if let Ok(n) = part.trim().parse::<u32>() {
+                            if n > 0 {
+                                set.insert(n);
+                            }
+                        }
+                    }
+                    cfg.save_at = set;
+                }
+                "saveEvery" => {
+                    if let Ok(n) = val.parse::<u32>() {
+                        cfg.save_every = n;
+                    }
+                }
+                "stopAt" => {
+                    if let Ok(n) = val.parse::<u32>() {
+                        cfg.stop_at = n;
+                    }
+                }
+                _ => {}
+            }
+        }
+        cfg
+    }
+
+    pub fn effective_random_samples(&self, layer_index: u32) -> u32 {
+        if !self.enable_progressive_sampling {
+            return self.random_samples;
+        }
+        let t_max = self.progressive_sampling_transition.max(1) as f64;
+        let t = ((layer_index as f64) / t_max).clamp(0.0, 1.0);
+        let factor = match self.progressive_sampling_curve.as_str() {
+            "quadratic" | "easein" => t * t,
+            "smoothstep" => t * t * (3.0 - 2.0 * t),
+            "sqrt" | "easeout" => t.sqrt(),
+            _ => t,
+        };
+        let start = self.progressive_sampling_start as f64;
+        let end = self.progressive_sampling_end as f64;
+        (start + (end - start) * factor).round().max(64.0) as u32
+    }
+}
+
+fn parse_bool(val: &str) -> bool {
+    matches!(val.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_all_ini_keys() {
+        let ini = "
+# comment
+maxPreviewSize = 500
+maxResolution = 2000
+maxThreads = 8
+mutatedSamples = 8000
+enableProgressiveSampling = true
+progressiveSamplingStart = 40000
+progressiveSamplingEnd = 160000
+progressiveSamplingTransition = 400
+progressiveSamplingCurve = smoothstep
+errorGridSize = 96
+forceOpaqueShapes = true
+posterizeLevels = 24
+previewEvery = 75
+randomSamples = 220000
+preprocessMode = none
+saveAt = 500, 1000, 1500
+saveEvery = 75
+stopAt = 1500
+";
+        let cfg = GeneratorSettings::from_ini_str(ini);
+        assert_eq!(cfg.max_preview_size, 500);
+        assert_eq!(cfg.max_resolution, 2000);
+        assert_eq!(cfg.mutated_samples, 8000);
+        assert!(cfg.enable_progressive_sampling);
+        assert_eq!(cfg.error_grid_size, 96);
+        assert!(cfg.force_opaque_shapes);
+        assert_eq!(cfg.posterize_levels, 24);
+        assert_eq!(cfg.preview_every, 75);
+        assert_eq!(cfg.random_samples, 220000);
+        assert_eq!(cfg.stop_at, 1500);
+        assert!(cfg.save_at.contains(&1000));
+        assert_eq!(cfg.effective_random_samples(0), 40000);
+        assert_eq!(cfg.effective_random_samples(400), 160000);
+    }
+}

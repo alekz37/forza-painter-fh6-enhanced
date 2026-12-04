@@ -33,7 +33,7 @@ if str(ROOT) not in sys.path:
 from fh6_vinyl_resources import load_vinyl_polygons
 from game_profiles import PROFILES
 from geometry_json import RECTANGLE, ROTATED_ELLIPSE, load_normalized_geometry
-from generator_backend import GENERATOR_EXE, GENERATOR_JSON_SCAN_SECONDS, GENERATOR_POLL_SLEEP_SECONDS, GENERATOR_PREVIEW_SCAN_SECONDS, USER_SETTINGS_DIR, best_geometry_jsons, build_generator_command, build_generator_env, final_output_json, generated_jsons, generated_preview_files, generator_output_base, generator_preview_path, load_settings, prepare_generation_copies, preprocess_input_image, write_custom_settings, write_user_settings_preset
+from generator_backend import GENERATOR_ENGINE_LEGACY, GENERATOR_ENGINE_TURBO, GENERATOR_EXE, GENERATOR_JSON_SCAN_SECONDS, GENERATOR_POLL_SLEEP_SECONDS, GENERATOR_PREVIEW_SCAN_SECONDS, USER_SETTINGS_DIR, best_geometry_jsons, build_generator_command, build_generator_env, final_output_json, generated_jsons, generated_preview_files, generator_output_base, generator_preview_path, load_settings, prepare_generation_copies, preprocess_input_image, resolve_generator_exe, turbo_generator_available, write_custom_settings, write_user_settings_preset
 from gpu_devices import device_env_overrides, find_device, find_device_by_label, list_gpu_devices
 from region_painter.state_manager import StateManager
 from region_painter.workflow import (
@@ -905,6 +905,13 @@ class App:
         self.selected_profile = StringVar()
         self.selected_gpu = StringVar()
         self.selected_gpu_key = str(self._ui_prefs.get("generator_gpu_device") or "")
+        self.selected_engine = StringVar()
+        pref_engine = str(self._ui_prefs.get("generator_engine") or GENERATOR_ENGINE_TURBO)
+        self.selected_engine_key = (
+            pref_engine
+            if (pref_engine == GENERATOR_ENGINE_LEGACY or turbo_generator_available())
+            else GENERATOR_ENGINE_LEGACY
+        )
         self.gpu_devices = []
         self.gpu_scan_done = False
         self.parallel_jobs = StringVar(value=str(self._ui_prefs.get("generator_parallel_jobs") or 1))
@@ -1647,6 +1654,21 @@ class App:
         self.gpu_hint = Label(step2, text="", anchor="w", justify=LEFT, wraplength=500, fg="#555")
         self.gpu_hint.pack(fill=X, padx=10, pady=(0, 4))
         self._refresh_gpu_combo()
+        engine_row = Frame(step2)
+        engine_row.pack(fill=X, padx=10, pady=(2, 2))
+        self._label(engine_row, "generator_engine").pack(side=LEFT)
+        self.engine_combo = ttk.Combobox(
+            engine_row,
+            values=[],
+            textvariable=self.selected_engine,
+            state="readonly",
+            width=28,
+        )
+        self.engine_combo.pack(side=LEFT, fill=X, expand=True, padx=(8, 0))
+        self.engine_combo.bind("<<ComboboxSelected>>", self._on_engine_selected)
+        self.engine_hint = Label(step2, text="", anchor="w", justify=LEFT, wraplength=500, fg="#555")
+        self.engine_hint.pack(fill=X, padx=10, pady=(0, 4))
+        self._refresh_engine_combo()
         parallel_row = Frame(step2)
         parallel_row.pack(fill=X, padx=10, pady=(0, 2))
         self._label(parallel_row, "parallel_jobs").pack(side=LEFT)
@@ -2858,6 +2880,7 @@ class App:
                 settings_path=str(setting["path"]),
                 first_layers=first_layers,
                 output_dir=str(output_dir),
+                exe_path=str(resolve_generator_exe(getattr(self, "selected_engine_key", None))),
                 total_budget=total_budget,
                 on_progress=on_progress,
             )
@@ -3009,6 +3032,7 @@ class App:
                 output_dir=str(output_dir),
                 region_layers=region_layers,
                 selection_mask=mask,
+                exe_path=str(resolve_generator_exe(getattr(self, "selected_engine_key", None))),
                 on_progress=on_progress,
             )
             if "error" in prep:
@@ -3469,6 +3493,7 @@ class App:
         if hasattr(self, "advanced_button"):
             self.advanced_button.config(text=tr(self.lang, "hide_advanced" if self.advanced_visible else "show_advanced"))
         self._refresh_gpu_combo()
+        self._refresh_engine_combo()
         if hasattr(self, "full_shape_notes"):
             self.full_shape_notes.config(state="normal")
             self.full_shape_notes.delete("1.0", END)
@@ -3566,9 +3591,35 @@ class App:
         else:
             self.log_line(tr(self.lang, "parallel_jobs_off"))
 
+    def _refresh_engine_combo(self):
+        if not hasattr(self, "engine_combo"):
+            return
+        turbo_label = tr(self.lang, "generator_engine_turbo")
+        legacy_label = tr(self.lang, "generator_engine_legacy")
+        values = [turbo_label, legacy_label] if turbo_generator_available() else [legacy_label]
+        self.engine_combo.config(values=values)
+        if self.selected_engine_key == GENERATOR_ENGINE_TURBO and turbo_generator_available():
+            self.selected_engine.set(turbo_label)
+        else:
+            self.selected_engine_key = GENERATOR_ENGINE_LEGACY
+            self.selected_engine.set(legacy_label)
+        self.engine_hint.config(text=tr(self.lang, "generator_engine_hint"))
+
+    def _on_engine_selected(self, _event=None):
+        turbo_label = tr(self.lang, "generator_engine_turbo")
+        if self.selected_engine.get() == turbo_label and turbo_generator_available():
+            self.selected_engine_key = GENERATOR_ENGINE_TURBO
+        else:
+            if self.selected_engine.get() == turbo_label and not turbo_generator_available():
+                self.log_line(tr(self.lang, "generator_engine_fallback_log"))
+            self.selected_engine_key = GENERATOR_ENGINE_LEGACY
+        self._store_generation_preferences()
+        self._refresh_engine_combo()
+
     def _store_generation_preferences(self):
         prefs = load_ui_preferences()
         prefs["generator_gpu_device"] = self.selected_gpu_key
+        prefs["generator_engine"] = self.selected_engine_key
         prefs["generator_parallel_jobs"] = self._parallel_job_setting()
         save_ui_preferences(prefs)
 
@@ -4700,7 +4751,12 @@ class App:
         self.queue.put(("log", f"{prefix}Generating: {image_path}"))
         self.queue.put(("preview_file", image_path))
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-        cmd = build_generator_command(input_image, setting, output_image_path=source_image)
+        cmd = build_generator_command(
+            input_image,
+            setting,
+            output_image_path=source_image,
+            engine=getattr(self, "selected_engine_key", None),
+        )
         self._record_detail(f"GENERATOR COMMAND: {self._format_command(cmd)}")
         self.queue.put(("log", f"{prefix}Running GPU generator with {setting['path'].name}"))
         if self.shutdown_event.is_set():

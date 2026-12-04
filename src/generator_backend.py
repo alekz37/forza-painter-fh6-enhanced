@@ -23,6 +23,13 @@ BUNDLED_SETTINGS_DIR = RESOURCE_ROOT / "config" / "settings"
 USER_SETTINGS_DIR = ROOT / "config" / "settings"
 SETTINGS_DIR = BUNDLED_SETTINGS_DIR
 GENERATOR_EXE = RESOURCE_ROOT / "bin" / "forza-painter-geometrize-go.exe"
+TURBO_GENERATOR_EXE = RESOURCE_ROOT / "bin" / "forza-painter-turbo.exe"
+GENERATOR_ENGINE_TURBO = "turbo"
+GENERATOR_ENGINE_LEGACY = "legacy"
+SUPPORTED_GENERATOR_ENGINES: tuple[str, ...] = (
+    GENERATOR_ENGINE_TURBO,
+    GENERATOR_ENGINE_LEGACY,
+)
 PREVIEW_DIR = ROOT / "runtime" / "previews"
 CUSTOM_SETTINGS_DIR = ROOT / "runtime" / "custom-settings"
 
@@ -530,16 +537,31 @@ def generated_preview_files(image_path: str | Path) -> list[Path]:
 # Command builder
 # ---------------------------------------------------------------------------
 
+def turbo_generator_available() -> bool:
+    """Return True when the bundled native GPU Turbo generator binary is present."""
+    return TURBO_GENERATOR_EXE.is_file()
+
+
+def resolve_generator_exe(engine: str | None = None) -> Path:
+    """Resolve the generator executable for *engine*, falling back to legacy."""
+    normalized = str(engine or "").strip().lower()
+    if normalized == GENERATOR_ENGINE_TURBO and turbo_generator_available():
+        return TURBO_GENERATOR_EXE
+    return GENERATOR_EXE
+
+
 def build_generator_command(
     image_path: str | Path,
     setting: SettingProfile,
     *,
     output_image_path: str | Path | None = None,
+    engine: str | None = None,
 ) -> list[str]:
     image_path = Path(image_path)
     output_image_path = Path(output_image_path) if output_image_path is not None else image_path
+    exe_path = resolve_generator_exe(engine) if engine is not None else GENERATOR_EXE
     return [
-        str(GENERATOR_EXE),
+        str(exe_path),
         str(image_path),
         "-settings",
         str(setting.path),

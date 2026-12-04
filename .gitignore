@@ -23,3 +23,7 @@ out/
 *memory-count-*.jsonl
 *candidates.json
 guided-memory-*.jsonl
+
+# Rust build artifacts & ephemeral Graphify AST cache
+engine/target/
+graphify-out/cache/

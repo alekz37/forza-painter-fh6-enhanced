@@ -1,0 +1,192 @@
+use std::path::PathBuf;
+
+#[derive(Debug, Clone)]
+pub struct CliArgs {
+    pub image_path: PathBuf,
+    pub settings_path: Option<PathBuf>,
+    pub output_prefix: Option<PathBuf>,
+    pub preview_path: Option<PathBuf>,
+    pub resume_path: Option<PathBuf>,
+    #[allow(dead_code)]
+    pub profile: Option<String>,
+    pub seed: Option<u64>,
+    pub backend: String,
+    /// 0 = auto dynamic (1..12), 1 = strictly sequential, N = max batch K
+    pub batch_k: usize,
+    /// Fraction of candidates drawn from error-weighted CDF (0.0..=1.0)
+    pub importance_ratio: f32,
+    /// Gate 1 diagnostic mode: render -resume JSON directly to -preview and exit
+    pub render_only: bool,
+}
+
+pub fn print_usage() {
+    println!("Version: forza-painter-turbo v0.1.0");
+    println!("Usage: forza-painter-turbo.exe <image> [OPTIONS]");
+    println!("  -backend string          GPU backend: opencl (default \"opencl\")");
+    println!("  -output string           Output path prefix (default: input image path)");
+    println!("  -preview string          Optional preview PNG output path");
+    println!("  -profile string          Profile name fragment under ./settings");
+    println!("  -resume string           Resume from a saved geometry checkpoint JSON");
+    println!("  -seed int                Optional RNG seed for reproducible output");
+    println!("  -settings string         Path to settings ini file");
+    println!("  -batch-k int             Max disjoint shapes per step (0=auto, 1=seq)");
+    println!("  -importance-ratio float  Error-weighted sample fraction (default 0.80)");
+    println!("  -render-only             Render -resume shapes to -preview and exit");
+}
+
+pub fn parse_args(args: &[String]) -> Result<Option<CliArgs>, String> {
+    if args.len() <= 1 {
+        print_usage();
+        return Ok(None);
+    }
+
+    let mut image_path: Option<PathBuf> = None;
+    let mut settings_path: Option<PathBuf> = None;
+    let mut output_prefix: Option<PathBuf> = None;
+    let mut preview_path: Option<PathBuf> = None;
+    let mut resume_path: Option<PathBuf> = None;
+    let mut profile: Option<String> = None;
+    let mut seed: Option<u64> = None;
+    let mut backend = String::from("opencl");
+    let mut batch_k: usize = 0;
+    let mut importance_ratio: f32 = 0.80;
+    let mut render_only = false;
+
+    let mut i = 1usize;
+    while i < args.len() {
+        let arg = &args[i];
+        let normalized = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-'));
+        if let Some(flag_raw) = normalized {
+            let (flag, inline_val) = match flag_raw.split_once('=') {
+                Some((k, v)) => (k, Some(v)),
+                None => (flag_raw, None),
+            };
+            let take_val = |idx: &mut usize| -> Result<String, String> {
+                if let Some(v) = inline_val {
+                    return Ok(v.to_string());
+                }
+                *idx += 1;
+                if *idx >= args.len() {
+                    return Err(format!("missing value for -{flag}"));
+                }
+                Ok(args[*idx].clone())
+            };
+
+            match flag {
+                "h" | "help" => {
+                    print_usage();
+                    return Ok(None);
+                }
+                "version" => {
+                    println!("Version: forza-painter-turbo v0.1.0");
+                    return Ok(None);
+                }
+                "render-only" => {
+                    render_only = true;
+                }
+                "settings" => {
+                    settings_path = Some(PathBuf::from(take_val(&mut i)?));
+                }
+                "output" => {
+                    output_prefix = Some(PathBuf::from(take_val(&mut i)?));
+                }
+                "preview" => {
+                    preview_path = Some(PathBuf::from(take_val(&mut i)?));
+                }
+                "resume" => {
+                    resume_path = Some(PathBuf::from(take_val(&mut i)?));
+                }
+                "profile" => {
+                    profile = Some(take_val(&mut i)?);
+                }
+                "backend" => {
+                    backend = take_val(&mut i)?.to_ascii_lowercase();
+                }
+                "seed" => {
+                    let raw = take_val(&mut i)?;
+                    let parsed: i64 = raw
+                        .trim()
+                        .parse()
+                        .map_err(|_| format!("invalid -seed value: {raw}"))?;
+                    if parsed >= 0 {
+                        seed = Some(parsed as u64);
+                    }
+                }
+                "batch-k" => {
+                    let raw = take_val(&mut i)?;
+                    batch_k = raw
+                        .trim()
+                        .parse()
+                        .map_err(|_| format!("invalid -batch-k value: {raw}"))?;
+                }
+                "importance-ratio" => {
+                    let raw = take_val(&mut i)?;
+                    importance_ratio = raw
+                        .trim()
+                        .parse::<f32>()
+                        .map_err(|_| format!("invalid -importance-ratio value: {raw}"))?
+                        .clamp(0.0, 1.0);
+                }
+                other => {
+                    return Err(format!("unknown flag: -{other}"));
+                }
+            }
+        } else if image_path.is_none() {
+            image_path = Some(PathBuf::from(arg));
+        } else {
+            return Err(format!("unexpected extra positional argument: {arg}"));
+        }
+        i += 1;
+    }
+
+    let image_path = image_path.ok_or_else(|| "missing input image path".to_string())?;
+    Ok(Some(CliArgs {
+        image_path,
+        settings_path,
+        output_prefix,
+        preview_path,
+        resume_path,
+        profile,
+        seed,
+        backend,
+        batch_k,
+        importance_ratio,
+        render_only,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_go_compatible_flags() {
+        let args = vec![
+            "exe".into(),
+            "img.png".into(),
+            "-settings".into(),
+            "s.ini".into(),
+            "-output".into(),
+            "out/img".into(),
+            "-preview".into(),
+            "prev.png".into(),
+            "-resume".into(),
+            "ckpt.json".into(),
+            "-seed".into(),
+            "42".into(),
+            "-backend".into(),
+            "opencl".into(),
+            "-batch-k".into(),
+            "8".into(),
+        ];
+        let parsed = parse_args(&args).unwrap().unwrap();
+        assert_eq!(parsed.image_path, PathBuf::from("img.png"));
+        assert_eq!(parsed.settings_path, Some(PathBuf::from("s.ini")));
+        assert_eq!(parsed.output_prefix, Some(PathBuf::from("out/img")));
+        assert_eq!(parsed.preview_path, Some(PathBuf::from("prev.png")));
+        assert_eq!(parsed.resume_path, Some(PathBuf::from("ckpt.json")));
+        assert_eq!(parsed.seed, Some(42));
+        assert_eq!(parsed.backend, "opencl");
+        assert_eq!(parsed.batch_k, 8);
+    }
+}

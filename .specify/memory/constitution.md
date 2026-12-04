@@ -1,50 +1,24 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# Forza Painter FH6 Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Drop-In Compatibility
+Every new generator engine MUST remain CLI-, INI-, JSON-, and stdout-log-compatible with `forza-painter-geometrize-go.exe`, `src/geometry_json.py`, `src/generator_backend.py`, `src/region_painter/workflow.py`, and `src/app.py`. Existing `-resume` workflows and Forza Horizon 6 rotated-ellipse rasterization conventions (`cv2.ellipse` with `(-90 + rot_deg)` and `(h, w)` axes) are non-negotiable invariants.
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+### II. Non-Destructive Legacy Fallback
+`bin/forza-painter-geometrize-go.exe` MUST remain untouched as the legacy fallback engine. UI selection defaults gracefully to `legacy` if `bin/forza-painter-turbo.exe` is absent, and all existing tests must continue passing without modification to legacy assertions.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+### III. Objective Benchmarks & Gated Progression
+Every performance claim MUST be backed by reproducible benchmarks (`tests/benchmarks/bench_generators.py`) measuring wall-clock time, `ms/layer`, `PSNR`, `RMSE`, and perceptual `DeltaE` against the legacy generator on the same hardware. Progression follows hard gates: Gate 1 (rasterization parity), Gate 2 (single-shape quality parity), Gate 3 (importance sampling), Gate 4 (Top-K spatial batching speedup & quality).
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### IV. Test-First & Contract Verification
+Rust unit tests (`cargo test`) and Python contract tests (`pytest`) MUST verify CLI argument parsing, INI handling, JSON schema validity, rotated-ellipse pixel parity, `-resume` prefix immutability, and stdout ETA log lines.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### V. Standalone Portability & TDR Safety
+Native binaries MUST load `OpenCL.dll` dynamically at runtime with zero build-time GPU SDK dependencies, compile to a single portable `.exe` with embedded `.cl` kernels, and chunk GPU dispatches under `< 50 ms` per enqueue to prevent Windows TDR resets.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+## Development Workflow
+- Follow GitHub Spec Kit artifacts in `specs/<feature>/` (`spec.md`, `plan.md`, `tasks.md`).
+- Keep `graphify-out/` synchronized with `graphify update .` after structural changes.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
-
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
-
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
-
-## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
-
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
-
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Version**: 1.0.0 | **Ratified**: 2026-12-04 | **Last Amended**: 2026-12-04

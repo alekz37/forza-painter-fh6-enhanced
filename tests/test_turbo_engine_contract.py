@@ -1,0 +1,222 @@
+"""Contract & integration tests for the native GPU engine (forza-painter-turbo.exe)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+
+import generator_backend as gb  # noqa: E402
+import ui_preferences as prefs_mod  # noqa: E402
+from geometry_json import load_normalized_geometry  # noqa: E402
+from region_painter.preview_renderer import _draw_shapes_to_canvas  # noqa: E402
+
+
+class TestBackendEngineResolution:
+    def test_default_build_command_stays_legacy_compatible(self, tmp_path):
+        img = tmp_path / "logo.png"
+        img.write_bytes(b"png")
+        setting = gb.SettingProfile(
+            index=1,
+            source="bundled",
+            path=tmp_path / "balanced.ini",
+            label="1. balanced",
+        )
+        cmd_default = gb.build_generator_command(img, setting)
+        assert cmd_default[0] == str(gb.GENERATOR_EXE)
+
+    def test_resolve_turbo_and_fallback_when_missing(self, monkeypatch, tmp_path):
+        fake_turbo = tmp_path / "forza-painter-turbo.exe"
+        monkeypatch.setattr(gb, "TURBO_GENERATOR_EXE", fake_turbo)
+
+        # Missing binary -> graceful fallback to legacy
+        assert gb.turbo_generator_available() is False
+        assert gb.resolve_generator_exe("turbo") == gb.GENERATOR_EXE
+        assert gb.resolve_generator_exe("legacy") == gb.GENERATOR_EXE
+        assert gb.resolve_generator_exe(None) == gb.GENERATOR_EXE
+
+        # Present binary -> selects turbo when requested
+        fake_turbo.write_bytes(b"MZ")
+        assert gb.turbo_generator_available() is True
+        assert gb.resolve_generator_exe("turbo") == fake_turbo
+        assert gb.resolve_generator_exe("legacy") == gb.GENERATOR_EXE
+
+        setting = gb.SettingProfile(
+            index=1,
+            source="bundled",
+            path=tmp_path / "balanced.ini",
+            label="1. balanced",
+        )
+        cmd_turbo = gb.build_generator_command(tmp_path / "a.png", setting, engine="turbo")
+        assert cmd_turbo[0] == str(fake_turbo)
+
+
+class TestEnginePreferences:
+    def test_persists_and_validates_generator_engine(self, monkeypatch, tmp_path):
+        pref_file = tmp_path / "ui_preferences.json"
+        monkeypatch.setattr(prefs_mod, "PREFERENCES_PATH", pref_file)
+
+        loaded = prefs_mod.load_ui_preferences()
+        assert loaded["generator_engine"] == "turbo"
+
+        prefs_mod.save_ui_preferences({"generator_engine": "legacy"})
+        assert prefs_mod.load_ui_preferences()["generator_engine"] == "legacy"
+
+        pref_file.write_text(json.dumps({"generator_engine": "invalid-engine"}), encoding="utf-8")
+        assert prefs_mod.load_ui_preferences()["generator_engine"] == "turbo"
+
+
+@pytest.mark.skipif(not gb.TURBO_GENERATOR_EXE.is_file(), reason="forza-painter-turbo.exe not built")
+class TestTurboBinaryContracts:
+    def test_cli_checkpoints_json_and_stdout_contract(self, tmp_path):
+        img = np.zeros((256, 256, 3), dtype=np.uint8)
+        cv2.circle(img, (128, 128), 80, (40, 180, 250), thickness=-1)
+        cv2.rectangle(img, (20, 20), (100, 90), (220, 70, 50), thickness=-1)
+        img_path = tmp_path / "sample.png"
+        cv2.imwrite(str(img_path), img)
+
+        ini_path = tmp_path / "test.ini"
+        ini_path.write_text(
+            "\n".join([
+                "maxPreviewSize = 128",
+                "maxResolution = 256",
+                "randomSamples = 8192",
+                "mutatedSamples = 512",
+                "errorGridSize = 32",
+                "previewEvery = 15",
+                "saveAt = 15,30",
+                "stopAt = 30",
+            ]),
+            encoding="utf-8",
+        )
+        out_prefix = tmp_path / "out_sample"
+        prev_path = tmp_path / "preview.png"
+
+        proc = subprocess.run(
+            [
+                str(gb.TURBO_GENERATOR_EXE),
+                str(img_path),
+                "-settings", str(ini_path),
+                "-output", str(out_prefix),
+                "-preview", str(prev_path),
+                "-seed", "77",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+        )
+        assert proc.returncode == 0, proc.stderr
+
+        stdout = proc.stdout
+        assert "OpenCL: Selected device " in stdout
+        assert "Loaded image:" in stdout
+        assert "Settings:" in stdout
+        assert "Scoring mode:" in stdout
+        assert "[30/30] Added rotated ellipse #30" in stdout
+        assert "FINISHED" in stdout
+
+        ckpt15 = tmp_path / "out_sample.15.json"
+        final_json = tmp_path / "out_sample.json"
+        assert ckpt15.is_file()
+        assert final_json.is_file()
+        assert prev_path.is_file()
+
+        norm15 = load_normalized_geometry(ckpt15)
+        norm30 = load_normalized_geometry(final_json)
+        assert len(norm15["shapes"]) == 16  # 1 bg + 15 ellipses
+        assert len(norm30["shapes"]) == 31  # 1 bg + 30 ellipses
+
+    def test_resume_preserves_prefix_immutably(self, tmp_path):
+        img = np.full((256, 256, 3), 60, dtype=np.uint8)
+        cv2.circle(img, (150, 150), 65, (230, 120, 40), thickness=-1)
+        img_path = tmp_path / "resume_src.png"
+        cv2.imwrite(str(img_path), img)
+
+        prefix_shapes = [
+            {"type": 1, "data": [0, 0, 256, 256], "color": [60, 60, 60, 255], "score": 0.0}
+        ]
+        for i in range(10):
+            prefix_shapes.append(
+                {
+                    "type": 16,
+                    "data": [30 + i * 5, 40 + i * 3, 18, 12, (i * 25) % 360],
+                    "color": [100 + i * 10, 80, 200 - i * 8, 200],
+                    "score": -10.0,
+                }
+            )
+        resume_path = tmp_path / "resume.json"
+        resume_path.write_text(json.dumps({"shapes": prefix_shapes}), encoding="utf-8")
+
+        ini_path = tmp_path / "resume.ini"
+        ini_path.write_text(
+            "maxResolution = 256\nrandomSamples = 8192\nmutatedSamples = 256\nstopAt = 20\nsaveAt = 20\n",
+            encoding="utf-8",
+        )
+        out_prefix = tmp_path / "resumed_out"
+        proc = subprocess.run(
+            [
+                str(gb.TURBO_GENERATOR_EXE),
+                str(img_path),
+                "-settings", str(ini_path),
+                "-resume", str(resume_path),
+                "-output", str(out_prefix),
+                "-seed", "99",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+        )
+        assert proc.returncode == 0, proc.stderr
+
+        out_shapes = json.loads(out_prefix.with_suffix(".json").read_text(encoding="utf-8"))["shapes"]
+        assert len(out_shapes) == 21
+        assert out_shapes[:11] == prefix_shapes
+
+    @pytest.mark.parametrize("rot_deg", [0, 25, 90, 145, 270])
+    def test_rotated_ellipse_orientation_matches_cv2(self, tmp_path, rot_deg):
+        w, h = 256, 256
+        shapes = [
+            {"type": 1, "data": [0, 0, w, h], "color": [0, 0, 0, 255], "score": 0.0},
+            {"type": 16, "data": [128, 128, 80, 25, rot_deg], "color": [255, 255, 255, 255], "score": -1.0},
+        ]
+        target_path = tmp_path / f"t_{rot_deg}.png"
+        cv2.imwrite(str(target_path), np.zeros((h, w, 3), dtype=np.uint8))
+        resume_path = tmp_path / f"s_{rot_deg}.json"
+        resume_path.write_text(json.dumps({"shapes": shapes}), encoding="utf-8")
+        prev_path = tmp_path / f"p_{rot_deg}.png"
+        ini_path = tmp_path / f"i_{rot_deg}.ini"
+        ini_path.write_text(f"maxResolution = {w}\nmaxPreviewSize = {w}\n", encoding="utf-8")
+
+        proc = subprocess.run(
+            [
+                str(gb.TURBO_GENERATOR_EXE),
+                str(target_path),
+                "-settings", str(ini_path),
+                "-resume", str(resume_path),
+                "-preview", str(prev_path),
+                "-render-only",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert proc.returncode == 0, proc.stderr
+
+        turbo_mask = cv2.imread(str(prev_path), cv2.IMREAD_COLOR)[:, :, 0] > 127
+        cv_mask = _draw_shapes_to_canvas(cv2, np, shapes, w, h)[:, :, 0] > 127
+        iou = float(np.sum(turbo_mask & cv_mask)) / float(np.sum(turbo_mask | cv_mask))
+        assert iou > 0.96

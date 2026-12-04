@@ -1,0 +1,297 @@
+mod batch_select;
+mod cli;
+mod gpu_engine;
+mod image_io;
+mod ini;
+mod json_io;
+mod opencl_ffi;
+
+use std::env;
+use std::io::{self, Write};
+use std::path::PathBuf;
+use std::process;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use batch_select::{effective_batch_limit, select_disjoint_batch, BatchPolicy};
+use cli::parse_args;
+use gpu_engine::{gpu_shape_to_record, shape_record_to_gpu, GpuEngine, GpuShape};
+use image_io::{load_target_image, save_preview_png};
+use ini::GeneratorSettings;
+use json_io::{load_resume_shapes, save_geometry_atomic, ShapeRecord};
+
+fn flush_stdout() {
+    let _ = io::stdout().flush();
+}
+
+fn default_output_prefix(image_path: &std::path::Path) -> PathBuf {
+    let stem = image_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("output");
+    image_path.with_file_name(stem)
+}
+
+fn resolve_seed(arg_seed: Option<u64>) -> u64 {
+    if let Some(s) = arg_seed {
+        return s;
+    }
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x5EED_CAFE_BABE_1234)
+}
+
+fn run() -> Result<(), String> {
+    let raw_args: Vec<String> = env::args().collect();
+    let Some(args) = parse_args(&raw_args)? else {
+        return Ok(());
+    };
+
+    if args.backend != "opencl" && args.backend != "auto" {
+        return Err(format!(
+            "unsupported backend '{}'; forza-painter-turbo supports 'opencl'",
+            args.backend
+        ));
+    }
+
+    let settings = if let Some(ref sp) = args.settings_path {
+        GeneratorSettings::from_ini_file(sp)?
+    } else {
+        GeneratorSettings::default()
+    };
+
+    let seed = resolve_seed(args.seed);
+
+    println!("Version: forza-painter-turbo v0.1.0");
+    flush_stdout();
+
+    let loaded_img = load_target_image(&args.image_path, settings.max_resolution)?;
+    let engine = GpuEngine::new(loaded_img.width, loaded_img.height)?;
+    println!(
+        "Loaded image: {} ({}x{}), transparency={}",
+        args.image_path.display(),
+        loaded_img.width,
+        loaded_img.height,
+        loaded_img.has_transparency
+    );
+    println!(
+        "Settings: stopAt={} randomSamples={} mutatedSamples={} batchK={}",
+        settings.stop_at,
+        settings.random_samples,
+        settings.mutated_samples,
+        args.batch_k
+    );
+    println!("Scoring mode: Oklab/DeltaE with GPU-computed optimal color (negative = better)");
+    flush_stdout();
+
+    let mut shapes: Vec<ShapeRecord> = Vec::new();
+    let bg_color = if let Some(ref resume_path) = args.resume_path {
+        let resumed = load_resume_shapes(resume_path)?;
+        let bg = resumed[0].color;
+        shapes = resumed;
+        bg
+    } else {
+        let bg = loaded_img.background_color;
+        shapes.push(ShapeRecord {
+            shape_type: 1,
+            data: vec![0, 0, loaded_img.width as i32, loaded_img.height as i32],
+            color: bg,
+            score: 0.0,
+        });
+        bg
+    };
+
+    let program = engine.build_program()?;
+    let session = engine.init_session(&program, &loaded_img, bg_color, settings.error_grid_size)?;
+
+    if shapes.len() > 1 {
+        let gpu_resumed: Vec<GpuShape> = shapes[1..]
+            .iter()
+            .filter_map(|s| shape_record_to_gpu(s, loaded_img.width as i32, loaded_img.height as i32))
+            .collect();
+        session.rasterize_shapes(&gpu_resumed)?;
+    }
+
+    if args.render_only {
+        if let Some(ref prev_path) = args.preview_path {
+            let canvas_rgb = session.read_canvas_rgb()?;
+            save_preview_png(
+                prev_path,
+                loaded_img.width,
+                loaded_img.height,
+                &canvas_rgb,
+                &loaded_img.rgba,
+                loaded_img.has_transparency,
+                settings.max_preview_size,
+            )?;
+            println!("[0/0] Saved preview snapshot: {}", prev_path.display());
+        }
+        println!("FINISHED");
+        flush_stdout();
+        return Ok(());
+    }
+
+    let out_prefix = args
+        .output_prefix
+        .clone()
+        .unwrap_or_else(|| default_output_prefix(&args.image_path));
+
+    let mut cur_layer = (shapes.len().saturating_sub(1)) as u32;
+    let stop_at = settings.stop_at;
+    let policy = BatchPolicy::default();
+
+    // Build initial error grid & CDF if importance sampling is active.
+    if cur_layer < stop_at && args.importance_ratio > 0.0 {
+        session.update_error_grid_and_cdf(None)?;
+    }
+
+    let mut consecutive_misses = 0u32;
+    while cur_layer < stop_at {
+        let next_cp = settings.save_at.range((cur_layer + 1)..).next().copied();
+        let limit_k = effective_batch_limit(args.batch_k, cur_layer, stop_at, next_cp);
+        let raw_samples = settings.effective_random_samples(cur_layer) as usize;
+        // With error-weighted importance sampling, GPU evaluation saturates quality
+        // well below 220k uniform samples; keep floor at 8192 and scale smoothly.
+        let sample_count = if args.importance_ratio > 0.0 {
+            (raw_samples / 3).clamp(8192, 65536)
+        } else {
+            raw_samples.clamp(8192, 131_072)
+        };
+
+        let attempt_seed = seed.wrapping_add((consecutive_misses as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut candidates = session.evaluate_candidates(
+            sample_count,
+            cur_layer,
+            stop_at,
+            args.importance_ratio,
+            settings.force_opaque_shapes,
+            settings.posterize_levels,
+            attempt_seed,
+        )?;
+
+        candidates.retain(|s| s.a > 0 && s.delta.is_finite() && s.delta < 0.0);
+        candidates.sort_by(|a, b| a.delta.partial_cmp(&b.delta).unwrap_or(std::cmp::Ordering::Equal));
+        if candidates.len() > 128 {
+            candidates.truncate(128);
+        }
+        session.eval_exact_batch(
+            &mut candidates,
+            settings.force_opaque_shapes,
+            settings.posterize_levels,
+        )?;
+
+        let mut picked = select_disjoint_batch(
+            &candidates,
+            limit_k,
+            loaded_img.width,
+            loaded_img.height,
+            policy,
+        );
+        if picked.is_empty() {
+            consecutive_misses += 1;
+            if consecutive_misses >= 8 {
+                break;
+            }
+            continue;
+        }
+
+        if settings.mutated_samples > 0 {
+            session.hill_climb_batch(
+                &mut picked,
+                settings.mutated_samples,
+                settings.force_opaque_shapes,
+                settings.posterize_levels,
+                attempt_seed,
+                cur_layer,
+            )?;
+        }
+
+        picked.retain(|s| s.a > 0 && s.delta.is_finite() && s.delta < 0.0);
+        if picked.is_empty() {
+            consecutive_misses += 1;
+            if consecutive_misses >= 8 {
+                break;
+            }
+            continue;
+        }
+        consecutive_misses = 0;
+
+        session.rasterize_shapes(&picked)?;
+        if args.importance_ratio > 0.0 && cur_layer + (picked.len() as u32) < stop_at {
+            session.update_error_grid_and_cdf(Some(&picked))?;
+        }
+
+        let mut need_preview = false;
+        for sh in &picked {
+            cur_layer += 1;
+            shapes.push(gpu_shape_to_record(sh));
+            println!(
+                "[{}/{}] Added rotated ellipse #{} (delta {:.6})",
+                cur_layer, stop_at, cur_layer, sh.delta
+            );
+            if settings.save_at.contains(&cur_layer) {
+                let ckpt_path = PathBuf::from(format!("{}.{}.json", out_prefix.display(), cur_layer));
+                save_geometry_atomic(&ckpt_path, &shapes)?;
+                println!(
+                    "[{}/{}] Saved geometry checkpoint: {}",
+                    cur_layer,
+                    stop_at,
+                    ckpt_path.display()
+                );
+            }
+            if settings.preview_every > 0
+                && (cur_layer % settings.preview_every == 0 || cur_layer == stop_at)
+            {
+                need_preview = true;
+            }
+        }
+        if need_preview {
+            if let Some(ref prev_path) = args.preview_path {
+                let canvas_rgb = session.read_canvas_rgb()?;
+                save_preview_png(
+                    prev_path,
+                    loaded_img.width,
+                    loaded_img.height,
+                    &canvas_rgb,
+                    &loaded_img.rgba,
+                    loaded_img.has_transparency,
+                    settings.max_preview_size,
+                )?;
+                println!(
+                    "[{}/{}] Saved preview snapshot: {}",
+                    cur_layer,
+                    stop_at,
+                    prev_path.display()
+                );
+            }
+        }
+        flush_stdout();
+    }
+
+    let final_json = PathBuf::from(format!("{}.json", out_prefix.display()));
+    save_geometry_atomic(&final_json, &shapes)?;
+
+    if let Some(ref prev_path) = args.preview_path {
+        let canvas_rgb = session.read_canvas_rgb()?;
+        save_preview_png(
+            prev_path,
+            loaded_img.width,
+            loaded_img.height,
+            &canvas_rgb,
+            &loaded_img.rgba,
+            loaded_img.has_transparency,
+            settings.max_preview_size,
+        )?;
+    }
+
+    println!("FINISHED");
+    flush_stdout();
+    Ok(())
+}
+
+fn main() {
+    if let Err(err) = run() {
+        eprintln!("Error: {err}");
+        process::exit(1);
+    }
+}

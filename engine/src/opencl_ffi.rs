@@ -1,0 +1,641 @@
+#![allow(non_camel_case_types, non_snake_case, dead_code)]
+
+use std::ffi::{CStr, CString};
+use std::os::raw::{c_char, c_int, c_uint, c_void};
+use std::ptr;
+
+pub type cl_int = c_int;
+pub type cl_uint = c_uint;
+pub type cl_ulong = u64;
+pub type cl_bitfield = u64;
+pub type cl_bool = c_uint;
+pub type cl_platform_id = *mut c_void;
+pub type cl_device_id = *mut c_void;
+pub type cl_context = *mut c_void;
+pub type cl_command_queue = *mut c_void;
+pub type cl_mem = *mut c_void;
+pub type cl_program = *mut c_void;
+pub type cl_kernel = *mut c_void;
+pub type cl_event = *mut c_void;
+
+pub const CL_SUCCESS: cl_int = 0;
+pub const CL_TRUE: cl_bool = 1;
+pub const CL_FALSE: cl_bool = 0;
+
+pub const CL_DEVICE_TYPE_GPU: cl_bitfield = 1 << 2;
+pub const CL_DEVICE_TYPE_ALL: cl_bitfield = 0xFFFF_FFFF;
+
+pub const CL_PLATFORM_NAME: cl_uint = 0x0902;
+pub const CL_PLATFORM_VENDOR: cl_uint = 0x0903;
+
+pub const CL_DEVICE_TYPE: cl_uint = 0x1000;
+pub const CL_DEVICE_MAX_COMPUTE_UNITS: cl_uint = 0x1002;
+pub const CL_DEVICE_MAX_WORK_GROUP_SIZE: cl_uint = 0x1004;
+pub const CL_DEVICE_GLOBAL_MEM_SIZE: cl_uint = 0x101F;
+pub const CL_DEVICE_NAME: cl_uint = 0x102B;
+pub const CL_DEVICE_VENDOR: cl_uint = 0x102C;
+pub const CL_DEVICE_HOST_UNIFIED_MEMORY: cl_uint = 0x1035;
+pub const CL_DEVICE_BOARD_NAME_AMD: cl_uint = 0x4038;
+
+pub const CL_MEM_READ_WRITE: cl_bitfield = 1 << 0;
+pub const CL_MEM_WRITE_ONLY: cl_bitfield = 1 << 1;
+pub const CL_MEM_READ_ONLY: cl_bitfield = 1 << 2;
+pub const CL_MEM_COPY_HOST_PTR: cl_bitfield = 1 << 5;
+
+pub const CL_PROGRAM_BUILD_LOG: cl_uint = 0x1183;
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn LoadLibraryA(lpLibFileName: *const c_char) -> *mut c_void;
+    fn GetProcAddress(hModule: *mut c_void, lpProcName: *const c_char) -> *mut c_void;
+}
+
+type FnGetPlatformIDs = unsafe extern "system" fn(cl_uint, *mut cl_platform_id, *mut cl_uint) -> cl_int;
+type FnGetPlatformInfo = unsafe extern "system" fn(cl_platform_id, cl_uint, usize, *mut c_void, *mut usize) -> cl_int;
+type FnGetDeviceIDs = unsafe extern "system" fn(cl_platform_id, cl_bitfield, cl_uint, *mut cl_device_id, *mut cl_uint) -> cl_int;
+type FnGetDeviceInfo = unsafe extern "system" fn(cl_device_id, cl_uint, usize, *mut c_void, *mut usize) -> cl_int;
+type FnCreateContext = unsafe extern "system" fn(*const isize, cl_uint, *const cl_device_id, *const c_void, *mut c_void, *mut cl_int) -> cl_context;
+type FnReleaseContext = unsafe extern "system" fn(cl_context) -> cl_int;
+type FnCreateCommandQueue = unsafe extern "system" fn(cl_context, cl_device_id, cl_bitfield, *mut cl_int) -> cl_command_queue;
+type FnReleaseCommandQueue = unsafe extern "system" fn(cl_command_queue) -> cl_int;
+type FnCreateBuffer = unsafe extern "system" fn(cl_context, cl_bitfield, usize, *mut c_void, *mut cl_int) -> cl_mem;
+type FnReleaseMemObject = unsafe extern "system" fn(cl_mem) -> cl_int;
+type FnEnqueueReadBuffer = unsafe extern "system" fn(cl_command_queue, cl_mem, cl_bool, usize, usize, *mut c_void, cl_uint, *const cl_event, *mut cl_event) -> cl_int;
+type FnEnqueueWriteBuffer = unsafe extern "system" fn(cl_command_queue, cl_mem, cl_bool, usize, usize, *const c_void, cl_uint, *const cl_event, *mut cl_event) -> cl_int;
+type FnCreateProgramWithSource = unsafe extern "system" fn(cl_context, cl_uint, *const *const c_char, *const usize, *mut cl_int) -> cl_program;
+type FnReleaseProgram = unsafe extern "system" fn(cl_program) -> cl_int;
+type FnBuildProgram = unsafe extern "system" fn(cl_program, cl_uint, *const cl_device_id, *const c_char, *const c_void, *mut c_void) -> cl_int;
+type FnGetProgramBuildInfo = unsafe extern "system" fn(cl_program, cl_device_id, cl_uint, usize, *mut c_void, *mut usize) -> cl_int;
+type FnCreateKernel = unsafe extern "system" fn(cl_program, *const c_char, *mut cl_int) -> cl_kernel;
+type FnReleaseKernel = unsafe extern "system" fn(cl_kernel) -> cl_int;
+type FnSetKernelArg = unsafe extern "system" fn(cl_kernel, cl_uint, usize, *const c_void) -> cl_int;
+type FnEnqueueNDRangeKernel = unsafe extern "system" fn(cl_command_queue, cl_kernel, cl_uint, *const usize, *const usize, *const usize, cl_uint, *const cl_event, *mut cl_event) -> cl_int;
+type FnFinish = unsafe extern "system" fn(cl_command_queue) -> cl_int;
+
+pub struct OpenClApi {
+    clGetPlatformIDs: FnGetPlatformIDs,
+    clGetPlatformInfo: FnGetPlatformInfo,
+    clGetDeviceIDs: FnGetDeviceIDs,
+    clGetDeviceInfo: FnGetDeviceInfo,
+    clCreateContext: FnCreateContext,
+    clReleaseContext: FnReleaseContext,
+    clCreateCommandQueue: FnCreateCommandQueue,
+    clReleaseCommandQueue: FnReleaseCommandQueue,
+    clCreateBuffer: FnCreateBuffer,
+    clReleaseMemObject: FnReleaseMemObject,
+    clEnqueueReadBuffer: FnEnqueueReadBuffer,
+    clEnqueueWriteBuffer: FnEnqueueWriteBuffer,
+    clCreateProgramWithSource: FnCreateProgramWithSource,
+    clReleaseProgram: FnReleaseProgram,
+    clBuildProgram: FnBuildProgram,
+    clGetProgramBuildInfo: FnGetProgramBuildInfo,
+    clCreateKernel: FnCreateKernel,
+    clReleaseKernel: FnReleaseKernel,
+    clSetKernelArg: FnSetKernelArg,
+    clEnqueueNDRangeKernel: FnEnqueueNDRangeKernel,
+    clFinish: FnFinish,
+}
+
+unsafe fn load_sym<T>(module: *mut c_void, name: &str) -> Result<T, String> {
+    let cname = CString::new(name).unwrap();
+    let ptr = GetProcAddress(module, cname.as_ptr());
+    if ptr.is_null() {
+        return Err(format!("missing OpenCL symbol: {name}"));
+    }
+    Ok(std::mem::transmute_copy(&ptr))
+}
+
+impl OpenClApi {
+    pub fn load() -> Result<Self, String> {
+        let lib_name = CString::new("OpenCL.dll").unwrap();
+        let module = unsafe { LoadLibraryA(lib_name.as_ptr()) };
+        if module.is_null() {
+            return Err("OpenCL.dll could not be loaded. Update your GPU drivers.".to_string());
+        }
+        unsafe {
+            Ok(Self {
+                clGetPlatformIDs: load_sym(module, "clGetPlatformIDs")?,
+                clGetPlatformInfo: load_sym(module, "clGetPlatformInfo")?,
+                clGetDeviceIDs: load_sym(module, "clGetDeviceIDs")?,
+                clGetDeviceInfo: load_sym(module, "clGetDeviceInfo")?,
+                clCreateContext: load_sym(module, "clCreateContext")?,
+                clReleaseContext: load_sym(module, "clReleaseContext")?,
+                clCreateCommandQueue: load_sym(module, "clCreateCommandQueue")?,
+                clReleaseCommandQueue: load_sym(module, "clReleaseCommandQueue")?,
+                clCreateBuffer: load_sym(module, "clCreateBuffer")?,
+                clReleaseMemObject: load_sym(module, "clReleaseMemObject")?,
+                clEnqueueReadBuffer: load_sym(module, "clEnqueueReadBuffer")?,
+                clEnqueueWriteBuffer: load_sym(module, "clEnqueueWriteBuffer")?,
+                clCreateProgramWithSource: load_sym(module, "clCreateProgramWithSource")?,
+                clReleaseProgram: load_sym(module, "clReleaseProgram")?,
+                clBuildProgram: load_sym(module, "clBuildProgram")?,
+                clGetProgramBuildInfo: load_sym(module, "clGetProgramBuildInfo")?,
+                clCreateKernel: load_sym(module, "clCreateKernel")?,
+                clReleaseKernel: load_sym(module, "clReleaseKernel")?,
+                clSetKernelArg: load_sym(module, "clSetKernelArg")?,
+                clEnqueueNDRangeKernel: load_sym(module, "clEnqueueNDRangeKernel")?,
+                clFinish: load_sym(module, "clFinish")?,
+            })
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DeviceDescriptor {
+    pub platform: cl_platform_id,
+    pub device: cl_device_id,
+    pub name: String,
+    pub board_name: String,
+    pub vendor: String,
+    pub is_gpu: bool,
+    pub is_discrete: bool,
+    pub vram_mb: u64,
+    pub compute_units: u32,
+    pub max_work_group_size: usize,
+}
+
+impl DeviceDescriptor {
+    pub fn display_name(&self) -> &str {
+        if !self.board_name.is_empty() {
+            &self.board_name
+        } else if !self.name.is_empty() {
+            &self.name
+        } else {
+            "Unknown GPU"
+        }
+    }
+}
+
+fn info_string<F>(query: F) -> String
+where
+    F: Fn(usize, *mut c_void, *mut usize) -> cl_int,
+{
+    let mut size: usize = 0;
+    if query(0, ptr::null_mut(), &mut size) != CL_SUCCESS || size == 0 {
+        return String::new();
+    }
+    let mut buf = vec![0u8; size];
+    if query(size, buf.as_mut_ptr() as *mut c_void, ptr::null_mut()) != CL_SUCCESS {
+        return String::new();
+    }
+    let cstr = CStr::from_bytes_until_nul(&buf).ok();
+    match cstr {
+        Some(s) => s.to_string_lossy().trim().to_string(),
+        None => String::from_utf8_lossy(&buf).trim_end_matches('\0').trim().to_string(),
+    }
+}
+
+fn device_u64(api: &OpenClApi, dev: cl_device_id, param: cl_uint) -> u64 {
+    let mut val: u64 = 0;
+    let err = unsafe {
+        (api.clGetDeviceInfo)(
+            dev,
+            param,
+            std::mem::size_of::<u64>(),
+            &mut val as *mut u64 as *mut c_void,
+            ptr::null_mut(),
+        )
+    };
+    if err == CL_SUCCESS { val } else { 0 }
+}
+
+fn device_u32(api: &OpenClApi, dev: cl_device_id, param: cl_uint) -> u32 {
+    let mut val: u32 = 0;
+    let err = unsafe {
+        (api.clGetDeviceInfo)(
+            dev,
+            param,
+            std::mem::size_of::<u32>(),
+            &mut val as *mut u32 as *mut c_void,
+            ptr::null_mut(),
+        )
+    };
+    if err == CL_SUCCESS { val } else { 0 }
+}
+
+fn device_usize(api: &OpenClApi, dev: cl_device_id, param: cl_uint) -> usize {
+    let mut val: usize = 0;
+    let err = unsafe {
+        (api.clGetDeviceInfo)(
+            dev,
+            param,
+            std::mem::size_of::<usize>(),
+            &mut val as *mut usize as *mut c_void,
+            ptr::null_mut(),
+        )
+    };
+    if err == CL_SUCCESS { val } else { 64 }
+}
+
+pub struct ClContext {
+    pub api: OpenClApi,
+    pub device: DeviceDescriptor,
+    pub context: cl_context,
+    pub queue: cl_command_queue,
+}
+
+impl ClContext {
+    pub fn create_best_gpu() -> Result<Self, String> {
+        let api = OpenClApi::load()?;
+        let mut num_platforms: cl_uint = 0;
+        let err = unsafe { (api.clGetPlatformIDs)(0, ptr::null_mut(), &mut num_platforms) };
+        if err != CL_SUCCESS || num_platforms == 0 {
+            return Err("No OpenCL platforms found.".to_string());
+        }
+        let mut platforms = vec![ptr::null_mut(); num_platforms as usize];
+        let err = unsafe { (api.clGetPlatformIDs)(num_platforms, platforms.as_mut_ptr(), ptr::null_mut()) };
+        if err != CL_SUCCESS {
+            return Err(format!("clGetPlatformIDs failed: {err}"));
+        }
+
+        let mut candidates: Vec<DeviceDescriptor> = Vec::new();
+        for &plat in &platforms {
+            let plat_vendor = info_string(|sz, buf, out_sz| unsafe {
+                (api.clGetPlatformInfo)(plat, CL_PLATFORM_VENDOR, sz, buf, out_sz)
+            });
+            let mut num_devs: cl_uint = 0;
+            if unsafe { (api.clGetDeviceIDs)(plat, CL_DEVICE_TYPE_ALL, 0, ptr::null_mut(), &mut num_devs) }
+                != CL_SUCCESS
+                || num_devs == 0
+            {
+                continue;
+            }
+            let mut devs = vec![ptr::null_mut(); num_devs as usize];
+            if unsafe { (api.clGetDeviceIDs)(plat, CL_DEVICE_TYPE_ALL, num_devs, devs.as_mut_ptr(), ptr::null_mut()) }
+                != CL_SUCCESS
+            {
+                continue;
+            }
+            for &dev in &devs {
+                let dtype = device_u64(&api, dev, CL_DEVICE_TYPE);
+                let is_gpu = (dtype & CL_DEVICE_TYPE_GPU) != 0;
+                if !is_gpu {
+                    continue;
+                }
+                let name = info_string(|sz, buf, out_sz| unsafe {
+                    (api.clGetDeviceInfo)(dev, CL_DEVICE_NAME, sz, buf, out_sz)
+                });
+                let mut vendor = info_string(|sz, buf, out_sz| unsafe {
+                    (api.clGetDeviceInfo)(dev, CL_DEVICE_VENDOR, sz, buf, out_sz)
+                });
+                if vendor.is_empty() {
+                    vendor = plat_vendor.clone();
+                }
+                let board_name = info_string(|sz, buf, out_sz| unsafe {
+                    (api.clGetDeviceInfo)(dev, CL_DEVICE_BOARD_NAME_AMD, sz, buf, out_sz)
+                });
+                let vram_mb = device_u64(&api, dev, CL_DEVICE_GLOBAL_MEM_SIZE) / (1024 * 1024);
+                let compute_units = device_u32(&api, dev, CL_DEVICE_MAX_COMPUTE_UNITS);
+                let unified = device_u32(&api, dev, CL_DEVICE_HOST_UNIFIED_MEMORY) != 0;
+                let max_work_group_size = device_usize(&api, dev, CL_DEVICE_MAX_WORK_GROUP_SIZE);
+                candidates.push(DeviceDescriptor {
+                    platform: plat,
+                    device: dev,
+                    name,
+                    board_name,
+                    vendor,
+                    is_gpu,
+                    is_discrete: !unified,
+                    vram_mb,
+                    compute_units,
+                    max_work_group_size,
+                });
+            }
+        }
+
+        if candidates.is_empty() {
+            return Err("No OpenCL GPU devices found.".to_string());
+        }
+
+        candidates.sort_by(|a, b| {
+            (b.is_gpu, b.is_discrete, b.vram_mb, b.compute_units).cmp(&(
+                a.is_gpu,
+                a.is_discrete,
+                a.vram_mb,
+                a.compute_units,
+            ))
+        });
+
+        let chosen = candidates.into_iter().next().unwrap();
+        let mut err: cl_int = 0;
+        let context = unsafe {
+            (api.clCreateContext)(
+                ptr::null(),
+                1,
+                &chosen.device,
+                ptr::null(),
+                ptr::null_mut(),
+                &mut err,
+            )
+        };
+        if err != CL_SUCCESS || context.is_null() {
+            return Err(format!("clCreateContext failed: {err}"));
+        }
+
+        let queue = unsafe { (api.clCreateCommandQueue)(context, chosen.device, 0, &mut err) };
+        if err != CL_SUCCESS || queue.is_null() {
+            unsafe { (api.clReleaseContext)(context) };
+            return Err(format!("clCreateCommandQueue failed: {err}"));
+        }
+
+        Ok(Self {
+            api,
+            device: chosen,
+            context,
+            queue,
+        })
+    }
+
+    pub fn build_program(&self, source: &str) -> Result<ClProgram<'_>, String> {
+        let c_src = CString::new(source).map_err(|_| "NUL byte in OpenCL source".to_string())?;
+        let ptr_src = c_src.as_ptr();
+        let len_src = source.len();
+        let mut err: cl_int = 0;
+        let program = unsafe {
+            (self.api.clCreateProgramWithSource)(self.context, 1, &ptr_src, &len_src, &mut err)
+        };
+        if err != CL_SUCCESS || program.is_null() {
+            return Err(format!("clCreateProgramWithSource failed: {err}"));
+        }
+
+        let opts = CString::new("-cl-fast-relaxed-math -cl-mad-enable").unwrap();
+        let build_err = unsafe {
+            (self.api.clBuildProgram)(
+                program,
+                1,
+                &self.device.device,
+                opts.as_ptr(),
+                ptr::null(),
+                ptr::null_mut(),
+            )
+        };
+        if build_err != CL_SUCCESS {
+            let log = info_string(|sz, buf, out_sz| unsafe {
+                (self.api.clGetProgramBuildInfo)(
+                    program,
+                    self.device.device,
+                    CL_PROGRAM_BUILD_LOG,
+                    sz,
+                    buf,
+                    out_sz,
+                )
+            });
+            unsafe { (self.api.clReleaseProgram)(program) };
+            return Err(format!("OpenCL build failed ({build_err}):\n{log}"));
+        }
+
+        Ok(ClProgram { ctx: self, program })
+    }
+
+    pub fn alloc_rw(&self, bytes: usize) -> Result<ClBuffer<'_>, String> {
+        let mut err: cl_int = 0;
+        let mem = unsafe {
+            (self.api.clCreateBuffer)(self.context, CL_MEM_READ_WRITE, bytes.max(4), ptr::null_mut(), &mut err)
+        };
+        if err != CL_SUCCESS || mem.is_null() {
+            return Err(format!("clCreateBuffer (rw {bytes}B) failed: {err}"));
+        }
+        Ok(ClBuffer {
+            ctx: self,
+            mem,
+            bytes,
+        })
+    }
+
+    pub fn alloc_ro_copy<T>(&self, data: &[T]) -> Result<ClBuffer<'_>, String> {
+        let bytes = std::mem::size_of_val(data).max(4);
+        let mut err: cl_int = 0;
+        let flags = if data.is_empty() {
+            CL_MEM_READ_ONLY
+        } else {
+            CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR
+        };
+        let host_ptr = if data.is_empty() {
+            ptr::null_mut()
+        } else {
+            data.as_ptr() as *mut c_void
+        };
+        let mem = unsafe { (self.api.clCreateBuffer)(self.context, flags, bytes, host_ptr, &mut err) };
+        if err != CL_SUCCESS || mem.is_null() {
+            return Err(format!("clCreateBuffer (ro {bytes}B) failed: {err}"));
+        }
+        Ok(ClBuffer {
+            ctx: self,
+            mem,
+            bytes,
+        })
+    }
+
+    pub fn write_slice<T>(&self, buf: &ClBuffer<'_>, offset_bytes: usize, data: &[T]) -> Result<(), String> {
+        let bytes = std::mem::size_of_val(data);
+        if bytes == 0 {
+            return Ok(());
+        }
+        let err = unsafe {
+            (self.api.clEnqueueWriteBuffer)(
+                self.queue,
+                buf.mem,
+                CL_TRUE,
+                offset_bytes,
+                bytes,
+                data.as_ptr() as *const c_void,
+                0,
+                ptr::null(),
+                ptr::null_mut(),
+            )
+        };
+        if err != CL_SUCCESS {
+            return Err(format!("clEnqueueWriteBuffer failed: {err}"));
+        }
+        Ok(())
+    }
+
+    pub fn read_slice<T>(&self, buf: &ClBuffer<'_>, offset_bytes: usize, data: &mut [T]) -> Result<(), String> {
+        let bytes = std::mem::size_of_val(data);
+        if bytes == 0 {
+            return Ok(());
+        }
+        let err = unsafe {
+            (self.api.clEnqueueReadBuffer)(
+                self.queue,
+                buf.mem,
+                CL_TRUE,
+                offset_bytes,
+                bytes,
+                data.as_mut_ptr() as *mut c_void,
+                0,
+                ptr::null(),
+                ptr::null_mut(),
+            )
+        };
+        if err != CL_SUCCESS {
+            return Err(format!("clEnqueueReadBuffer failed: {err}"));
+        }
+        Ok(())
+    }
+
+    pub fn finish(&self) -> Result<(), String> {
+        let err = unsafe { (self.api.clFinish)(self.queue) };
+        if err != CL_SUCCESS {
+            return Err(format!("clFinish failed: {err}"));
+        }
+        Ok(())
+    }
+}
+
+impl Drop for ClContext {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.queue.is_null() {
+                (self.api.clReleaseCommandQueue)(self.queue);
+            }
+            if !self.context.is_null() {
+                (self.api.clReleaseContext)(self.context);
+            }
+        }
+    }
+}
+
+pub struct ClBuffer<'a> {
+    ctx: &'a ClContext,
+    pub mem: cl_mem,
+    pub bytes: usize,
+}
+
+impl Drop for ClBuffer<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.mem.is_null() {
+                (self.ctx.api.clReleaseMemObject)(self.mem);
+            }
+        }
+    }
+}
+
+pub struct ClProgram<'a> {
+    ctx: &'a ClContext,
+    program: cl_program,
+}
+
+impl<'a> ClProgram<'a> {
+    pub fn kernel(&self, name: &str) -> Result<ClKernel<'a>, String> {
+        let cname = CString::new(name).unwrap();
+        let mut err: cl_int = 0;
+        let kernel = unsafe { (self.ctx.api.clCreateKernel)(self.program, cname.as_ptr(), &mut err) };
+        if err != CL_SUCCESS || kernel.is_null() {
+            return Err(format!("clCreateKernel({name}) failed: {err}"));
+        }
+        Ok(ClKernel {
+            ctx: self.ctx,
+            kernel,
+            name: name.to_string(),
+        })
+    }
+}
+
+impl Drop for ClProgram<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.program.is_null() {
+                (self.ctx.api.clReleaseProgram)(self.program);
+            }
+        }
+    }
+}
+
+pub struct ClKernel<'a> {
+    ctx: &'a ClContext,
+    kernel: cl_kernel,
+    name: String,
+}
+
+impl ClKernel<'_> {
+    pub fn set_buf(&self, idx: cl_uint, buf: &ClBuffer<'_>) -> Result<(), String> {
+        let mem = buf.mem;
+        let err = unsafe {
+            (self.ctx.api.clSetKernelArg)(
+                self.kernel,
+                idx,
+                std::mem::size_of::<cl_mem>(),
+                &mem as *const cl_mem as *const c_void,
+            )
+        };
+        if err != CL_SUCCESS {
+            return Err(format!("clSetKernelArg({}[{}]) failed: {err}", self.name, idx));
+        }
+        Ok(())
+    }
+
+    pub fn set_val<T: Sized>(&self, idx: cl_uint, val: &T) -> Result<(), String> {
+        let err = unsafe {
+            (self.ctx.api.clSetKernelArg)(
+                self.kernel,
+                idx,
+                std::mem::size_of::<T>(),
+                val as *const T as *const c_void,
+            )
+        };
+        if err != CL_SUCCESS {
+            return Err(format!("clSetKernelArg({}[{}]) failed: {err}", self.name, idx));
+        }
+        Ok(())
+    }
+
+    pub fn dispatch_1d(&self, global: usize, local: Option<usize>) -> Result<(), String> {
+        let local_ptr = match local.as_ref() {
+            Some(l) => l as *const usize,
+            None => ptr::null(),
+        };
+        let err = unsafe {
+            (self.ctx.api.clEnqueueNDRangeKernel)(
+                self.ctx.queue,
+                self.kernel,
+                1,
+                ptr::null(),
+                &global,
+                local_ptr,
+                0,
+                ptr::null(),
+                ptr::null_mut(),
+            )
+        };
+        if err != CL_SUCCESS {
+            return Err(format!("clEnqueueNDRangeKernel({}) failed: {err}", self.name));
+        }
+        Ok(())
+    }
+
+    pub fn dispatch_2d(&self, global: [usize; 2], local: Option<[usize; 2]>) -> Result<(), String> {
+        let local_ptr = match local.as_ref() {
+            Some(l) => l.as_ptr(),
+            None => ptr::null(),
+        };
+        let err = unsafe {
+            (self.ctx.api.clEnqueueNDRangeKernel)(
+                self.ctx.queue,
+                self.kernel,
+                2,
+                ptr::null(),
+                global.as_ptr(),
+                local_ptr,
+                0,
+                ptr::null(),
+                ptr::null_mut(),
+            )
+        };
+        if err != CL_SUCCESS {
+            return Err(format!("clEnqueueNDRangeKernel({}) failed: {err}", self.name));
+        }
+        Ok(())
+    }
+}
+
+impl Drop for ClKernel<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.kernel.is_null() {
+                (self.ctx.api.clReleaseKernel)(self.kernel);
+            }
+        }
+    }
+}
