@@ -53,7 +53,7 @@ __kernel void compute_error_grid_cells(
         int px = x0 + dx;
         int py = y0 + dy;
         int idx = py * img_w + px;
-        if (target_alpha[idx] > 0) {
+        if (target_alpha[idx] >= 16) {
             acc += perceptual_energy(canvas_lab[idx], target_lab[idx]);
         }
     }

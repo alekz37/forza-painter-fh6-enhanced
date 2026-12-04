@@ -34,7 +34,7 @@ __kernel void generate_and_eval_candidates(
     __local float l_opt_r[6], l_opt_g[6], l_opt_b[6], l_alphas[6];
     __local int l_num_alphas;
 
-    __local float smem[8][EVAL_WG_SIZE];
+    __local float smem[9][EVAL_WG_SIZE];
 
     if (lid == 0) {
         int cand_id = candidate_offset + g;
@@ -146,7 +146,7 @@ __kernel void generate_and_eval_candidates(
 
     float s_tr = 0.0f, s_tg = 0.0f, s_tb = 0.0f;
     float s_cr = 0.0f, s_cg = 0.0f, s_cb = 0.0f;
-    float s_e0 = 0.0f, s_cnt = 0.0f;
+    float s_e0 = 0.0f, s_cnt = 0.0f, s_trans_cnt = 0.0f;
 
     for (int k = lid; k < scount; k += EVAL_WG_SIZE) {
         int gy = k / nx;
@@ -154,15 +154,19 @@ __kernel void generate_and_eval_candidates(
         int px = bx0 + gx * stride;
         int py = by0 + gy * stride;
         int idx = py * img_w + px;
-        if (target_alpha[idx] > 0 && inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
-            s_tr += target_rgb[idx * 3 + 0];
-            s_tg += target_rgb[idx * 3 + 1];
-            s_tb += target_rgb[idx * 3 + 2];
-            s_cr += canvas_rgb[idx * 3 + 0];
-            s_cg += canvas_rgb[idx * 3 + 1];
-            s_cb += canvas_rgb[idx * 3 + 2];
-            s_e0 += perceptual_energy(canvas_lab[idx], target_lab[idx]);
-            s_cnt += 1.0f;
+        if (inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
+            if (target_alpha[idx] >= 16) {
+                s_tr += target_rgb[idx * 3 + 0];
+                s_tg += target_rgb[idx * 3 + 1];
+                s_tb += target_rgb[idx * 3 + 2];
+                s_cr += canvas_rgb[idx * 3 + 0];
+                s_cg += canvas_rgb[idx * 3 + 1];
+                s_cb += canvas_rgb[idx * 3 + 2];
+                s_e0 += perceptual_energy(canvas_lab[idx], target_lab[idx]);
+                s_cnt += 1.0f;
+            } else {
+                s_trans_cnt += 1.0f;
+            }
         }
     }
 
@@ -174,11 +178,12 @@ __kernel void generate_and_eval_candidates(
     smem[5][lid] = s_cb;
     smem[6][lid] = s_e0;
     smem[7][lid] = s_cnt;
+    smem[8][lid] = s_trans_cnt;
     barrier(CLK_LOCAL_MEM_FENCE);
 
     for (int off = EVAL_WG_SIZE >> 1; off > 0; off >>= 1) {
         if (lid < off) {
-            for (int c = 0; c < 8; ++c) {
+            for (int c = 0; c < 9; ++c) {
                 smem[c][lid] += smem[c][lid + off];
             }
         }
@@ -240,6 +245,7 @@ __kernel void generate_and_eval_candidates(
     }
 
     float e0_saved = smem[6][0];
+    float trans_cnt_saved = smem[8][0];
     float err_m[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     for (int k = lid; k < scount; k += EVAL_WG_SIZE) {
         int gy = k / nx;
@@ -247,7 +253,7 @@ __kernel void generate_and_eval_candidates(
         int px = bx0 + gx * stride;
         int py = by0 + gy * stride;
         int idx = py * img_w + px;
-        if (target_alpha[idx] > 0 && inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
+        if (target_alpha[idx] >= 16 && inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
             float cr = canvas_rgb[idx * 3 + 0];
             float cg = canvas_rgb[idx * 3 + 1];
             float cb = canvas_rgb[idx * 3 + 2];
@@ -280,9 +286,13 @@ __kernel void generate_and_eval_candidates(
     if (lid == 0) {
         float area_scale = (float)(stride * stride);
         int best_m = 0;
-        float best_delta = (smem[0][0] - e0_saved) * area_scale;
+        float af_0 = l_alphas[0] * (1.0f / 255.0f);
+        float spill_0 = trans_cnt_saved * af_0 * 280.0f;
+        float best_delta = (smem[0][0] + spill_0 - e0_saved) * area_scale;
         for (int m = 1; m < num_alphas; ++m) {
-            float d = (smem[m][0] - e0_saved) * area_scale;
+            float af_m = l_alphas[m] * (1.0f / 255.0f);
+            float spill_m = trans_cnt_saved * af_m * 280.0f;
+            float d = (smem[m][0] + spill_m - e0_saved) * area_scale;
             if (d < best_delta) {
                 best_delta = d;
                 best_m = m;

@@ -460,7 +460,8 @@ def pil_to_photo(image, max_size=None):
     if not loaded:
         return None
     Image, _ImageDraw = loaded
-    image = image.convert("RGB")
+    has_alpha = image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
+    image = image.convert("RGBA" if has_alpha else "RGB")
     image.thumbnail(preview_size_tuple(max_size), Image.Resampling.LANCZOS)
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
@@ -471,7 +472,7 @@ def render_source_image(path, max_size=None):
     loaded = load_cv2()
     if loaded:
         cv2, _np = loaded
-        image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        image = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
         if image is not None:
             return image_to_photo(image, max_size)
     loaded = load_pillow()
