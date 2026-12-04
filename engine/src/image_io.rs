@@ -1,3 +1,4 @@
+use crate::json_io::replace_file_with_retry;
 use image::imageops::FilterType;
 use image::{DynamicImage, GenericImageView, ImageBuffer, Rgba, RgbaImage};
 use std::fs;
@@ -113,23 +114,35 @@ pub fn save_preview_png(
     };
 
     let tmp_name = format!(
-        "{}.tmp.png",
+        "{}.{}.tmp.png",
         path.file_stem()
             .and_then(|s| s.to_str())
-            .unwrap_or("preview")
+            .unwrap_or("preview"),
+        std::process::id()
     );
     let tmp_path = path.with_file_name(tmp_name);
     final_img
         .save_with_format(&tmp_path, image::ImageFormat::Png)
         .map_err(|e| format!("failed to write preview {}: {e}", tmp_path.display()))?;
-    if let Err(e) = fs::rename(&tmp_path, path) {
-        if path.exists() {
-            let _ = fs::remove_file(path);
-            fs::rename(&tmp_path, path)
-                .map_err(|e2| format!("failed to rename preview {}: {e2}", path.display()))?;
-        } else {
-            return Err(format!("failed to rename preview {}: {e}", path.display()));
+    replace_file_with_retry(&tmp_path, path, 6, 20)
+        .map_err(|e| format!("failed to rename preview {}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_preview_overwrites_succeed() {
+        let dir = std::env::temp_dir().join("fp_turbo_preview_test");
+        let _ = fs::create_dir_all(&dir);
+        let p = dir.join("prev.png");
+        let canvas = vec![128.0f32; 8 * 8 * 3];
+        let rgba = vec![255u8; 8 * 8 * 4];
+        for _ in 0..5 {
+            save_preview_png(&p, 8, 8, &canvas, &rgba, false, 64).unwrap();
         }
+        assert!(p.is_file());
+        let _ = fs::remove_dir_all(&dir);
     }
-    Ok(())
 }

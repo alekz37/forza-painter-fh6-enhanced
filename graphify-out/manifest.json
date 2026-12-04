@@ -9102,9 +9102,9 @@
     "semantic_hash": ""
   },
   "engine/src/image_io.rs": {
-    "mtime": 1796409854.9686549,
-    "seen": 1796410481.3702564,
-    "ast_hash": "f0d739c13330c51c45260368cfc525be",
+    "mtime": 1796411393.9447114,
+    "seen": 1796411420.7273707,
+    "ast_hash": "a91945b02f10119f5fbca2482cf79f8f",
     "semantic_hash": ""
   },
   "engine/src/ini.rs": {
@@ -9114,15 +9114,15 @@
     "semantic_hash": ""
   },
   "engine/src/json_io.rs": {
-    "mtime": 1796409822.666492,
-    "seen": 1796410481.3702564,
-    "ast_hash": "94412cdbf2e93f3f33b7c3e923e8967f",
+    "mtime": 1796411393.9193313,
+    "seen": 1796411420.7273707,
+    "ast_hash": "59d0d10234df6c286d2af3d50b2f180b",
     "semantic_hash": ""
   },
   "engine/src/main.rs": {
-    "mtime": 1796411049.4341707,
-    "seen": 1796411148.0194464,
-    "ast_hash": "1b78aff5e76bb0dd9a3d984a1097ee31",
+    "mtime": 1796411393.9814558,
+    "seen": 1796411420.7273707,
+    "ast_hash": "7a1c4c8d3851e7e08dca6d67132e6a8c",
     "semantic_hash": ""
   },
   "engine/src/opencl_ffi.rs": {
@@ -9138,9 +9138,9 @@
     "semantic_hash": ""
   },
   "tests/test_turbo_engine_contract.py": {
-    "mtime": 1796411057.3842359,
-    "seen": 1796411148.0412037,
-    "ast_hash": "0c8a1b07e35ba9c7ac413b37d98ab88e",
+    "mtime": 1796411394.0088308,
+    "seen": 1796411420.7489533,
+    "ast_hash": "da98546d5887f2662e509dc7a2de70fe",
     "semantic_hash": ""
   },
   ".specify/memory/constitution.md": {

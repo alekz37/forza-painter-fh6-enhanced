@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
+use std::thread;
+use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ShapeRecord {
@@ -51,6 +53,37 @@ pub fn load_resume_shapes(path: &Path) -> Result<Vec<ShapeRecord>, String> {
     Ok(out)
 }
 
+pub(crate) fn replace_file_with_retry(
+    tmp_path: &Path,
+    dst_path: &Path,
+    attempts: usize,
+    delay_ms: u64,
+) -> Result<(), String> {
+    let mut last_err = String::new();
+    for attempt in 0..attempts.max(1) {
+        match fs::rename(tmp_path, dst_path) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last_err = e.to_string();
+                if dst_path.exists() {
+                    if fs::remove_file(dst_path).is_ok() && fs::rename(tmp_path, dst_path).is_ok() {
+                        return Ok(());
+                    }
+                    if fs::copy(tmp_path, dst_path).is_ok() {
+                        let _ = fs::remove_file(tmp_path);
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        if attempt + 1 < attempts {
+            thread::sleep(Duration::from_millis(delay_ms));
+        }
+    }
+    let _ = fs::remove_file(tmp_path);
+    Err(last_err)
+}
+
 pub fn save_geometry_atomic(path: &Path, shapes: &[ShapeRecord]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -65,26 +98,17 @@ pub fn save_geometry_atomic(path: &Path, shapes: &[ShapeRecord]) -> Result<(), S
         .map_err(|e| format!("failed to serialize geometry JSON: {e}"))?;
 
     let tmp_name = format!(
-        "{}.tmp",
+        "{}.{}.tmp",
         path.file_name()
             .and_then(|s| s.to_str())
-            .unwrap_or("output.json")
+            .unwrap_or("output.json"),
+        std::process::id()
     );
     let tmp_path = path.with_file_name(tmp_name);
     fs::write(&tmp_path, serialized)
         .map_err(|e| format!("failed to write temp JSON {}: {e}", tmp_path.display()))?;
-    // On Windows fs::rename overwrites existing target atomically in modern std,
-    // remove first only if rename returns AlreadyExists.
-    if let Err(e) = fs::rename(&tmp_path, path) {
-        if path.exists() {
-            let _ = fs::remove_file(path);
-            fs::rename(&tmp_path, path)
-                .map_err(|e2| format!("failed to finalize JSON {}: {e2}", path.display()))?;
-        } else {
-            return Err(format!("failed to rename JSON {}: {e}", path.display()));
-        }
-    }
-    Ok(())
+    replace_file_with_retry(&tmp_path, path, 12, 25)
+        .map_err(|e| format!("failed to rename JSON {}: {e}", path.display()))
 }
 
 #[cfg(test)]

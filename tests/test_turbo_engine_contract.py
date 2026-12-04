@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import cv2
@@ -227,6 +229,66 @@ class TestTurboBinaryContracts:
 
         out_shapes = json.loads(out_prefix.with_suffix(".json").read_text(encoding="utf-8"))["shapes"]
         assert out_shapes[:3] == prefix_shapes
+
+    def test_locked_preview_never_aborts_generation(self, tmp_path):
+        img = np.zeros((256, 256, 3), dtype=np.uint8)
+        cv2.circle(img, (128, 128), 75, (50, 210, 120), thickness=-1)
+        img_path = tmp_path / "locked_src.png"
+        cv2.imwrite(str(img_path), img)
+
+        ini_path = tmp_path / "locked.ini"
+        ini_path.write_text(
+            "\n".join([
+                "maxPreviewSize = 128",
+                "maxResolution = 256",
+                "randomSamples = 8192",
+                "mutatedSamples = 256",
+                "previewEvery = 1",
+                "saveAt = 40",
+                "stopAt = 40",
+            ]),
+            encoding="utf-8",
+        )
+        out_prefix = tmp_path / "locked_out"
+        prev_path = tmp_path / "albero.jpg.preview.png"
+        # Pre-create and continuously poll/hold short read handles on preview file
+        prev_path.write_bytes(b"seed")
+        stop_evt = threading.Event()
+
+        def _poller():
+            while not stop_evt.is_set():
+                try:
+                    with open(prev_path, "rb") as fh:
+                        _ = fh.read()
+                        time.sleep(0.01)
+                except OSError:
+                    time.sleep(0.005)
+
+        t = threading.Thread(target=_poller, daemon=True)
+        t.start()
+        try:
+            proc = subprocess.run(
+                [
+                    str(gb.TURBO_GENERATOR_EXE),
+                    str(img_path),
+                    "-settings", str(ini_path),
+                    "-output", str(out_prefix),
+                    "-preview", str(prev_path),
+                    "-seed", "55",
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=60,
+            )
+        finally:
+            stop_evt.set()
+            t.join(timeout=2.0)
+
+        assert proc.returncode == 0, proc.stderr
+        assert "FINISHED" in proc.stdout
+        assert len(load_normalized_geometry(out_prefix.with_suffix(".json"))["shapes"]) == 41
 
     @pytest.mark.parametrize("rot_deg", [0, 25, 90, 145, 270])
     def test_rotated_ellipse_orientation_matches_cv2(self, tmp_path, rot_deg):

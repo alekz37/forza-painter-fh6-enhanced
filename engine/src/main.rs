@@ -11,7 +11,7 @@ use std::env;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use batch_select::{effective_batch_limit, select_disjoint_batch, BatchPolicy};
 use cli::parse_args;
@@ -143,6 +143,7 @@ fn run() -> Result<(), String> {
     let policy = BatchPolicy::default();
     let mut saved_checkpoints: HashSet<u32> = HashSet::new();
     let mut cull_stage = 0u8;
+    let mut last_preview_write: Option<Instant> = None;
 
     if cur_layer < stop_at && args.importance_ratio > 0.0 {
         session.update_error_grid_and_cdf(None)?;
@@ -297,22 +298,35 @@ fn run() -> Result<(), String> {
         }
         if need_preview {
             if let Some(ref prev_path) = args.preview_path {
-                let canvas_rgb = session.read_canvas_rgb()?;
-                save_preview_png(
-                    prev_path,
-                    loaded_img.width,
-                    loaded_img.height,
-                    &canvas_rgb,
-                    &loaded_img.rgba,
-                    loaded_img.has_transparency,
-                    settings.max_preview_size,
-                )?;
-                println!(
-                    "[{}/{}] Saved preview snapshot: {}",
-                    cur_layer,
-                    stop_at,
-                    prev_path.display()
-                );
+                let allow_write = cur_layer == stop_at
+                    || last_preview_write
+                        .map(|t| t.elapsed() >= Duration::from_millis(300))
+                        .unwrap_or(true);
+                if allow_write {
+                    let canvas_rgb = session.read_canvas_rgb()?;
+                    match save_preview_png(
+                        prev_path,
+                        loaded_img.width,
+                        loaded_img.height,
+                        &canvas_rgb,
+                        &loaded_img.rgba,
+                        loaded_img.has_transparency,
+                        settings.max_preview_size,
+                    ) {
+                        Ok(()) => {
+                            last_preview_write = Some(Instant::now());
+                            println!(
+                                "[{}/{}] Saved preview snapshot: {}",
+                                cur_layer,
+                                stop_at,
+                                prev_path.display()
+                            );
+                        }
+                        Err(err) => {
+                            eprintln!("Warning: skipped preview update: {err}");
+                        }
+                    }
+                }
             }
         }
         flush_stdout();
@@ -323,7 +337,7 @@ fn run() -> Result<(), String> {
 
     if let Some(ref prev_path) = args.preview_path {
         let canvas_rgb = session.read_canvas_rgb()?;
-        save_preview_png(
+        if let Err(err) = save_preview_png(
             prev_path,
             loaded_img.width,
             loaded_img.height,
@@ -331,7 +345,9 @@ fn run() -> Result<(), String> {
             &loaded_img.rgba,
             loaded_img.has_transparency,
             settings.max_preview_size,
-        )?;
+        ) {
+            eprintln!("Warning: skipped final preview update: {err}");
+        }
     }
 
     println!("FINISHED");
