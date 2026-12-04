@@ -33,12 +33,12 @@ UPDATE_CHECK_TIMEOUT_SECONDS = 8
 # Update URLs
 # ---------------------------------------------------------------------------
 UPDATE_VERSION_URL = (
-    "https://raw.githubusercontent.com/bvzrays/forza-painter-fh6/main/src/version.py"
+    "https://raw.githubusercontent.com/alekz37/forza-painter-fh6-enhanced/main/src/version.py"
 )
 UPDATE_CHANGELOG_URL = (
-    "https://raw.githubusercontent.com/bvzrays/forza-painter-fh6/main/CHANGELOG.md"
+    "https://raw.githubusercontent.com/alekz37/forza-painter-fh6-enhanced/main/CHANGELOG.md"
 )
-UPDATE_RELEASE_URL = "https://github.com/bvzrays/forza-painter-fh6/releases/latest"
+UPDATE_RELEASE_URL = "https://github.com/alekz37/forza-painter-fh6-enhanced/releases/latest"
 MARKET_URL = "https://painter6.com"
 
 

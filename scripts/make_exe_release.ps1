@@ -11,10 +11,10 @@ if (-not $VersionMatch) {
 }
 
 $Version = $VersionMatch.Matches[0].Groups[1].Value
-$PackageName = "forza-painter-fh6-v$Version-onefile"
+$PackageName = "forza-painter-fh6-enhanced-v$Version-onefile"
 $PackageDir = Join-Path $DistRoot $PackageName
 $ZipPath = Join-Path $DistRoot "$PackageName.zip"
-$VersionedExePath = Join-Path $DistRoot "forza-painter-fh6-v$Version.exe"
+$VersionedExePath = Join-Path $DistRoot "forza-painter-fh6-enhanced-v$Version.exe"
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
 if (!(Test-Path $Python)) {
     throw "Missing .venv Python. Run start_app.bat or install_dependencies.bat first."
@@ -28,27 +28,9 @@ if ($LASTEXITCODE -ne 0) {
 & $Python -m pip install -r (Join-Path $Root "requirements.txt")
 & $Python -m pip install -r (Join-Path $Root "requirements-preview.txt")
 
-# `python -m venv` does not copy the Tcl/Tk data directory on Windows, so tkinter
-# cannot start inside the venv. PyInstaller then only warns ("tkinter installation
-# is broken") and drops tkinter, producing an EXE that dies with
-# "No module named 'tkinter'". Point Tcl/Tk at the base installation first.
-if (-not $env:TCL_LIBRARY) {
-    $BasePrefix = (& $Python -c "import sys; print(sys.base_prefix)").Trim()
-    $TclRoot = Join-Path $BasePrefix "tcl"
-    if (Test-Path $TclRoot) {
-        $TclDir = Get-ChildItem -Path $TclRoot -Directory | Where-Object { $_.Name -match '^tcl\d+\.\d+$' } | Select-Object -First 1
-        $TkDir = Get-ChildItem -Path $TclRoot -Directory | Where-Object { $_.Name -match '^tk\d+\.\d+$' } | Select-Object -First 1
-        if ($TclDir -and $TkDir) {
-            $env:TCL_LIBRARY = $TclDir.FullName
-            $env:TK_LIBRARY = $TkDir.FullName
-            Write-Host "Using Tcl/Tk from $($TclDir.FullName)"
-        }
-    }
-}
-
-cmd /c "`"$Python`" -c `"import tkinter; tkinter.Tk().destroy()`" >nul 2>nul"
+cmd /c "`"$Python`" -c `"import webview`" >nul 2>nul"
 if ($LASTEXITCODE -ne 0) {
-    throw "tkinter cannot start under $Python. PyInstaller would silently build an EXE without tkinter. Copy the 'tcl' folder from the base Python into .venv, or set TCL_LIBRARY/TK_LIBRARY, then retry."
+    throw "pywebview cannot be imported under $Python. Run install_dependencies.bat or pip install -r requirements.txt first."
 }
 
 if (Test-Path $BuildRoot) {
@@ -75,17 +57,20 @@ $common = @(
     "--hidden-import", "fh6_typecode_export",
     "--hidden-import", "fh6_typecode_import",
     "--hidden-import", "fh6_typecode_trim",
-    "--hidden-import", "preprocess.luma"
+    "--hidden-import", "preprocess.luma",
+    "--hidden-import", "webview",
+    "--collect-all", "webview"
 )
 
 $appArgs = $common + @(
     "--windowed",
-    "--name", "forza-painter-fh6",
+    "--name", "forza-painter-fh6-enhanced",
     "--add-data", "$(Join-Path $Root 'config');config",
     "--add-data", "$(Join-Path $Root 'bin');bin",
     "--add-data", "$(Join-Path $Root 'assets');assets",
     "--add-data", "$(Join-Path $Root 'docs');docs",
     "--add-data", "$(Join-Path $Root 'src\data');data",
+    "--add-data", "$(Join-Path $Root 'src\webui');webui",
     (Join-Path $Root "src\app.py")
 )
 & $Python -m PyInstaller @appArgs
@@ -95,8 +80,8 @@ if (Test-Path $PackageDir) {
 }
 New-Item -ItemType Directory -Path $PackageDir | Out-Null
 
-Copy-Item -LiteralPath (Join-Path $BuildRoot "forza-painter-fh6.exe") -Destination $PackageDir
-Copy-Item -LiteralPath (Join-Path $BuildRoot "forza-painter-fh6.exe") -Destination $VersionedExePath
+Copy-Item -LiteralPath (Join-Path $BuildRoot "forza-painter-fh6-enhanced.exe") -Destination $PackageDir
+Copy-Item -LiteralPath (Join-Path $BuildRoot "forza-painter-fh6-enhanced.exe") -Destination $VersionedExePath
 
 if (Test-Path $ZipPath) {
     Remove-Item -LiteralPath $ZipPath -Force

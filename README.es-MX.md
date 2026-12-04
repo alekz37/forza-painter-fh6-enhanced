@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <code>v1.9.7</code> · <code>Windows</code> · <code>Forza Horizon 6</code> · <code>GPU/OpenCL</code> · <code>EXE de un solo archivo</code>
+  <code>v2.0.0</code> · <code>Windows</code> · <code>Forza Horizon 6</code> · <code>GPU/OpenCL</code> · <code>EXE de un solo archivo</code>
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 
 Convierte imágenes PNG/JPG/BMP en capas de Grupo de Vinilo para Forza Horizon 6. La aplicación integra la generación, la vista previa y la importación en una sola ventana de escritorio; los usuarios normales no necesitan Python, `.venv`, archivos batch ni direcciones de memoria manuales.
 
-> **Descarga el EXE:** obtén `forza-painter-fh6-v1.9.7.exe` desde [Releases](https://github.com/bvzrays/forza-painter-fh6/releases) y ejecútalo directamente.
+> **Descarga el EXE:** obtén `forza-painter-fh6-enhanced-v2.0.0.exe` desde [Releases](https://github.com/alekz37/forza-painter-fh6-enhanced/releases) y ejecútalo directamente.
 
 > **Preset Market:** explora imágenes compartidas, presets y paquetes JSON en https://painter6.com o usa el nuevo banner del mercado dentro de la aplicación.
 
@@ -46,7 +46,7 @@ Convierte imágenes PNG/JPG/BMP en capas de Grupo de Vinilo para Forza Horizon 6
 
 ## Inicio rápido
 
-1. Descarga `forza-painter-fh6-v1.9.7.exe` desde [Releases](https://github.com/bvzrays/forza-painter-fh6/releases).
+1. Descarga `forza-painter-fh6-enhanced-v2.0.0.exe` desde [Releases](https://github.com/alekz37/forza-painter-fh6-enhanced/releases).
 2. Coloca el EXE en una carpeta normal con permisos de escritura, por ejemplo `Desktop\forza-painter-fh6`.
 3. Haz doble clic en el EXE. Para importar a FH6, ejecútalo como administrador si Windows bloquea el acceso al proceso.
 4. En FH6, abre `Create Vinyl Group` / `Vinyl Group Editor`, carga una plantilla de esferas y luego usa `Ungroup`.
@@ -165,7 +165,7 @@ Estas carpetas pueden eliminarse cuando la app esté cerrada si quieres restable
 
 Aquí solo se conservan las entradas de versiones publicadas. Consulta [CHANGELOG.md](CHANGELOG.md) para ver el changelog que muestra el aviso de actualización de la app.
 
-### v1.9.7 / 2026-11-16
+### v2.0.0 / 2026-11-16
 
 - Los JSON generados se archivan en `out/` por nombre y extensión de imagen; las imágenes originales se respaldan en `image/`, y la selección automática usa solo el JSON final correspondiente.
 - Se evitan colisiones de nombres, se aísla la caché de preprocesamiento y se agregan validación de duplicados BMP, idioma de interfaz persistente y barras de desplazamiento en las listas.

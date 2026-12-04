@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.0.0 / 2026-12-04
+
+- **Liquid Glass UI (Edge WebView2)** — Replaced the legacy Tkinter interface with a modern Liquid Glass desktop UI (`pywebview` + WebView2) featuring Generate JSON, Import FH6, Region Paint, Text Vinyl, and Export tabs, plus an interactive in-game vinyl preview modal.
+- **Native OpenCL GPU Generator (`forza-painter-turbo`)** — Bundled and optimized the Rust + OpenCL GPU generator (~1.5x faster pipeline, distance-weighted alpha contour protection, and transparent PNG bleed prevention) with automatic fallback to the legacy generator.
+- **Quality-per-layer precision** — Added edge-aligned sampling, surgical hill-climb, and occlusion recycling.
+
 ## v1.9.7 / 2026-11-16
 
 - **Only the finished final JSON is auto-imported** — JSON discovery now matches file names exactly: `logo.png` only finds `logo.json` / `logo.<number>.json`, never `logo-2.json` or other sibling files. Adding an image (including startup preloading and `Use generated JSON`) auto-selects only that image's final JSON; mid-run checkpoint JSONs stay on disk and can be imported manually via `Add JSON`. A failed or stopped run no longer imports anything automatically: the final JSON only counts as this run's output when the generator created or updated it, so a leftover file from an earlier run is never mistaken for a fresh result.
