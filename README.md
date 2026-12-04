@@ -29,6 +29,8 @@ Convert PNG/JPG/BMP images into Forza Horizon 6 Vinyl Group layers. The app hand
 
 > **Download the EXE:** get `forza-painter-fh6-v1.9.7.exe` from [Releases](https://github.com/bvzrays/forza-painter-fh6/releases) and run it directly.
 
+> **Turbo GPU Fork (`forza-painter-turbo`):** this fork includes a native Rust + OpenCL GPU generator (20x–31x faster on RTX 4080 SUPER with higher PSNR and lower DeltaE per layer) while keeping the legacy generator as fallback. See [docs/TURBO_FORK_COMPARISON.md](docs/TURBO_FORK_COMPARISON.md) for the full comparison and benchmarks.
+
 > **Preset Market:** browse shared images, presets, and JSON packages at https://painter6.com or use the new in-app market banner.
 
 > **If the result looks blurry:** raise `Random samples` first. Values above **200000** usually make a major quality difference; higher values are clearer but take much longer to generate.
