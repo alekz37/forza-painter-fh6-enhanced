@@ -81,3 +81,17 @@ class TestUiLanguage:
     def test_empty_string_stays_empty(self, prefs_file):
         save_ui_preferences({"ui_language": ""})
         assert load_ui_preferences()["ui_language"] == ""
+
+
+class TestUiGlassMode:
+    def test_missing_yields_full(self, prefs_file):
+        assert load_ui_preferences()["ui_glass_mode"] == "full"
+
+    def test_roundtrip_eco(self, prefs_file):
+        save_ui_preferences({"ui_glass_mode": "eco"})
+        assert load_ui_preferences()["ui_glass_mode"] == "eco"
+
+    def test_invalid_falls_back_to_full(self, prefs_file):
+        prefs_file.parent.mkdir(parents=True)
+        prefs_file.write_text(json.dumps({"ui_glass_mode": "neon"}), encoding="utf-8")
+        assert load_ui_preferences()["ui_glass_mode"] == "full"

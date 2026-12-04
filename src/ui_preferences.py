@@ -13,6 +13,7 @@ PREFERENCES_PATH = ROOT / "runtime" / "settings" / "ui_preferences.json"
 # Must match the values of the LANGUAGES mapping in app.py. Empty string
 # means "never chosen" and the app falls back to English.
 SUPPORTED_UI_LANGUAGES = ("en", "pt-br", "zh", "zh-tw", "ko", "es")
+SUPPORTED_UI_GLASS_MODES = ("full", "eco")
 
 
 def _default_preferences() -> Dict[str, Any]:
@@ -25,6 +26,7 @@ def _default_preferences() -> Dict[str, Any]:
         "generator_engine": "turbo",
         "generator_parallel_jobs": 1,
         "ui_language": "",
+        "ui_glass_mode": "full",
     }
 
 
@@ -51,6 +53,8 @@ def load_ui_preferences() -> Dict[str, Any]:
     prefs["ui_language"] = str(prefs.get("ui_language") or "")
     if prefs["ui_language"] not in SUPPORTED_UI_LANGUAGES:
         prefs["ui_language"] = ""
+    glass_mode = str(prefs.get("ui_glass_mode") or "full").strip().lower()
+    prefs["ui_glass_mode"] = glass_mode if glass_mode in SUPPORTED_UI_GLASS_MODES else "full"
     return prefs
 
 

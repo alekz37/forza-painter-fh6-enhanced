@@ -24,9 +24,9 @@
     "semantic_hash": ""
   },
   "src/app.py": {
-    "mtime": 1796410461.0622065,
-    "seen": 1796410481.3712583,
-    "ast_hash": "5c48670f945fae0c6f1590b87283c187",
+    "mtime": 1796417269.7556498,
+    "seen": 1796417624.2015235,
+    "ast_hash": "fb41ce9f7ad7cba865c119275dc17fb2",
     "semantic_hash": ""
   },
   "src/app_config.py": {
@@ -360,9 +360,9 @@
     "semantic_hash": ""
   },
   "src/ui_preferences.py": {
-    "mtime": 1796410330.4642494,
-    "seen": 1796410481.383787,
-    "ast_hash": "a38bbb36a24b2b72785698905187a1fd",
+    "mtime": 1796417066.6635976,
+    "seen": 1796417624.2176912,
+    "ast_hash": "8023e4c5d90d4eb6249b6eed99572c75",
     "semantic_hash": ""
   },
   "src/utils.py": {
@@ -504,9 +504,9 @@
     "semantic_hash": ""
   },
   "tests/test_ui_preferences.py": {
-    "mtime": 1796408460.2275975,
-    "seen": 1796408567.966563,
-    "ast_hash": "71a4ffaece42a17d8763fa6977fbdacb",
+    "mtime": 1796417066.669852,
+    "seen": 1796417624.2247727,
+    "ast_hash": "41f87f3224aed1c4704179f184d5ed3d",
     "semantic_hash": ""
   },
   "CHANGELOG.md": {
@@ -558,9 +558,9 @@
     "semantic_hash": ""
   },
   "requirements.txt": {
-    "mtime": 1796408441.2466023,
-    "seen": 1796408567.966563,
-    "ast_hash": "4d3df47269714c1efed3b48f7939aaf3",
+    "mtime": 1796417066.651449,
+    "seen": 1796417624.2287717,
+    "ast_hash": "fe1984c168f0f7c93f0a622caf2928b6",
     "semantic_hash": ""
   },
   "assets/imgs/ayylmao.png": {
@@ -9231,6 +9231,96 @@
     "mtime": 1796411638.3742683,
     "seen": 1796411654.6038983,
     "ast_hash": "de1d6b110168ed4fdaf54ff988f94e8d",
+    "semantic_hash": ""
+  },
+  "src/ui_bridge/__init__.py": {
+    "mtime": 1796417157.2606487,
+    "seen": 1796417624.2176912,
+    "ast_hash": "ebb565df233032b97158cc2aaad44da9",
+    "semantic_hash": ""
+  },
+  "src/ui_bridge/controller.py": {
+    "mtime": 1796417157.2701223,
+    "seen": 1796417624.2176912,
+    "ast_hash": "59166618965f2e6ce895a420e14e66d5",
+    "semantic_hash": ""
+  },
+  "src/ui_bridge/webview_host.py": {
+    "mtime": 1796417157.2801082,
+    "seen": 1796417624.2176912,
+    "ast_hash": "f09ab5a98c1573fe60a06c987cec602e",
+    "semantic_hash": ""
+  },
+  "src/webui/js/app.js": {
+    "mtime": 1796418321.911188,
+    "seen": 1796418362.8302708,
+    "ast_hash": "80897c9996bd74a70941e0b3a7066c35",
+    "semantic_hash": ""
+  },
+  "src/webui/js/bridge.js": {
+    "mtime": 1796417264.9810562,
+    "seen": 1796417624.2186906,
+    "ast_hash": "d27614f99b0c527b0fa81e2b7be4c1bc",
+    "semantic_hash": ""
+  },
+  "src/webui/js/tabs/generate.js": {
+    "mtime": 1796417264.9911366,
+    "seen": 1796417624.2186906,
+    "ast_hash": "9d003bf074265f6f27d293163478510c",
+    "semantic_hash": ""
+  },
+  "src/webui/js/tabs/import_fh6.js": {
+    "mtime": 1796417265.0017264,
+    "seen": 1796417624.2186906,
+    "ast_hash": "7da34f6f2bb5eefa1e6844cb18f6d5c4",
+    "semantic_hash": ""
+  },
+  "src/webui/styles/glass.css": {
+    "mtime": 1796418309.770626,
+    "seen": 1796418362.8307877,
+    "ast_hash": "ff36ed5d21c8653cecebdaa5f1cdb065",
+    "semantic_hash": ""
+  },
+  "src/webui/styles/layout.css": {
+    "mtime": 1796418309.7851632,
+    "seen": 1796418362.8307877,
+    "ast_hash": "5668578093a6e272c52f16ae365cafaa",
+    "semantic_hash": ""
+  },
+  "src/webui/styles/tokens.css": {
+    "mtime": 1796418321.884039,
+    "seen": 1796418362.8307877,
+    "ast_hash": "870ce943cb24f9a52b85e439bc173d9b",
+    "semantic_hash": ""
+  },
+  "tests/test_ui_bridge.py": {
+    "mtime": 1796417276.595872,
+    "seen": 1796417624.2247727,
+    "ast_hash": "570cb32bbae655ab6c5eeea81bf295bd",
+    "semantic_hash": ""
+  },
+  "specs/003-liquid-glass-ui/plan.md": {
+    "mtime": 1796417045.689617,
+    "seen": 1796417624.232336,
+    "ast_hash": "3b58653126429b735a1e7025ad226aea",
+    "semantic_hash": ""
+  },
+  "specs/003-liquid-glass-ui/spec.md": {
+    "mtime": 1796417045.6828413,
+    "seen": 1796417624.232336,
+    "ast_hash": "57c273bbe29213eab421eadad8f2adb0",
+    "semantic_hash": ""
+  },
+  "specs/003-liquid-glass-ui/tasks.md": {
+    "mtime": 1796417610.8909602,
+    "seen": 1796417624.232336,
+    "ast_hash": "08a7dc670a0e2be3a63aee3bd7632ee8",
+    "semantic_hash": ""
+  },
+  "src/webui/index.html": {
+    "mtime": 1796418334.2314944,
+    "seen": 1796418362.8459132,
+    "ast_hash": "e8bb80d77d8806360e80e0f8761ae1ce",
     "semantic_hash": ""
   }
 }

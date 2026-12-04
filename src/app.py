@@ -5785,8 +5785,21 @@ def main():
         return
     parser = argparse.ArgumentParser(description=f"Standalone {APP_DISPLAY_NAME} desktop app.")
     parser.add_argument("--version", action="version", version=f"{APP_DISPLAY_NAME} {__version__}")
+    parser.add_argument(
+        "--legacy-ui",
+        action="store_true",
+        help="Launch the classic Tkinter desktop interface instead of the Liquid Glass UI.",
+    )
     parser.add_argument("images", nargs="*", help="Optional image files to preload.")
     args = parser.parse_args()
+    if not args.legacy_ui:
+        try:
+            from ui_bridge.webview_host import launch_liquid_glass_ui
+
+            launch_liquid_glass_ui(args.images)
+            return
+        except Exception as exc:
+            print(f"Liquid Glass UI unavailable ({exc}); falling back to classic Tkinter UI.")
     App(args.images).run()
 
 

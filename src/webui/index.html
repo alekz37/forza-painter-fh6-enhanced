@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Forza Painter FH6</title>
+  <link rel="stylesheet" href="styles/tokens.css" />
+  <link rel="stylesheet" href="styles/glass.css" />
+  <link rel="stylesheet" href="styles/layout.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Floating Glass Bar -->
+    <header class="top-bar">
+      <div class="brand-group">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5z" />
+            <path d="M2 17l10 5 10-5" />
+            <path d="M2 12l10 5 10-5" />
+          </svg>
+        </div>
+        <span id="app-title" class="brand-title">Forza Painter FH6</span>
+        <span id="app-version-badge" class="brand-version mono">1.9</span>
+      </div>
+
+      <!-- Floating Capsule Tab Dock -->
+      <nav id="nav-dock" class="glass-dock nav-dock" role="tablist">
+        <div id="nav-indicator" class="nav-indicator"></div>
+        <button class="nav-tab active" data-tab="generate" data-i18n="generate_tab">Generate JSON</button>
+        <button class="nav-tab" data-tab="import" data-i18n="import_tab">Import</button>
+        <button class="nav-tab" data-tab="region" title="Prototype placeholder">
+          <span data-i18n="region_paint_tab">Region Paint</span>
+          <span class="proto-dot"></span>
+        </button>
+        <button class="nav-tab" data-tab="text" title="Prototype placeholder">
+          <span data-i18n="text_tab">Text Vinyl</span>
+          <span class="proto-dot"></span>
+        </button>
+        <button class="nav-tab" data-tab="export" title="Prototype placeholder">
+          <span data-i18n="export_tab">Export</span>
+          <span class="proto-dot"></span>
+        </button>
+        <button class="nav-tab" data-tab="tutorial" title="Prototype placeholder">
+          <span data-i18n="tutorial_tab">Tutorial</span>
+          <span class="proto-dot"></span>
+        </button>
+      </nav>
+
+      <!-- Top Right Status & Utility Pills -->
+      <div class="top-controls">
+        <div class="process-pill-wrap">
+          <button id="process-pill-btn" class="glass-pill clickable" type="button">
+            <span id="process-dot" class="status-dot"></span>
+            <span id="process-pill-text">No game</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </button>
+          <div id="process-popover" class="glass-surface process-popover">
+            <div class="card-header">
+              <span class="card-title" data-i18n="process">Game process</span>
+              <button id="process-refresh-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="refresh">Refresh</button>
+            </div>
+            <select id="global-process-select" class="glass-select"></select>
+          </div>
+        </div>
+
+        <button id="eco-toggle-btn" class="glass-pill clickable" type="button" title="Toggle translucent glass blur (turn off to reduce GPU usage while gaming)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="14" height="14" rx="3" />
+            <rect x="7" y="7" width="14" height="14" rx="3" />
+          </svg>
+          <span id="blur-toggle-text">Blur: On</span>
+        </button>
+
+        <select id="lang-select" class="glass-select-pill" aria-label="Language"></select>
+
+        <button id="update-btn" class="glass-pill clickable update-btn" type="button" title="Updates">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+          <span id="update-badge" class="update-badge"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Tab Workspace -->
+    <main class="workspace">
+      <!-- TAB 1: GENERATE JSON -->
+      <section id="tab-generate" class="tab-panel active">
+        <div class="split-layout">
+          <div class="col-left">
+            <div class="col-scroll">
+              <!-- Card 1: Source Images -->
+              <div class="glass-surface glass-card">
+                <div class="card-header">
+                  <span class="card-title" data-i18n="generate_step_image">Step 1 - Choose images</span>
+                  <div class="form-row">
+                    <button id="gen-add-images-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="add_images">Add images</button>
+                  </div>
+                </div>
+                <div id="gen-dropzone" class="dropzone">
+                  <div class="hint-text" data-i18n="generate_step_image_hint">Add PNG/JPG/BMP images or drop them here.</div>
+                </div>
+                <div id="gen-image-list" class="glass-recessed queue-list"></div>
+              </div>
+
+              <!-- Card 2: Quality & GPU Engine -->
+              <div class="glass-surface glass-card">
+                <div class="card-header">
+                  <span class="card-title" data-i18n="generate_step_quality">Step 2 - Choose quality</span>
+                  <div class="form-row">
+                    <button id="gen-import-preset-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="import_preset">Import preset</button>
+                    <button id="gen-open-preset-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="open_preset_folder">Open preset folder</button>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="gen-profile-select" data-i18n="quality">Quality profile</label>
+                  <select id="gen-profile-select" class="glass-select"></select>
+                </div>
+                <div id="gen-profile-desc" class="hint-text"></div>
+
+                <div class="field">
+                  <label data-i18n="generator_engine">GPU engine</label>
+                  <div id="gen-engine-seg" class="segmented"></div>
+                  <span class="muted-text" data-i18n="generator_engine_hint"></span>
+                </div>
+
+                <div class="form-row">
+                  <div class="field" style="flex: 1;">
+                    <label for="gen-gpu-select" data-i18n="gpu_device">Graphics card</label>
+                    <select id="gen-gpu-select" class="glass-select"></select>
+                  </div>
+                  <div class="field" style="align-self: flex-end;">
+                    <button id="gen-gpu-refresh-btn" class="glass-btn" type="button" data-i18n="gpu_device_refresh">Refresh GPUs</button>
+                  </div>
+                </div>
+                <div id="gen-gpu-hint" class="muted-text" data-i18n="gpu_device_hint"></div>
+
+                <div class="form-row" style="justify-content: space-between;">
+                  <div style="display: flex; flex-direction: column; gap: 2px;">
+                    <span style="font-size: 12px; font-weight: 600;" data-i18n="parallel_jobs">Parallel images</span>
+                    <span class="muted-text" data-i18n="parallel_jobs_hint"></span>
+                  </div>
+                  <div id="gen-parallel-seg" class="segmented" style="min-width: 156px;"></div>
+                </div>
+              </div>
+
+              <!-- Card 3: Custom Settings Accordion -->
+              <div class="glass-surface glass-card">
+                <div class="card-header">
+                  <label class="ios-switch">
+                    <input id="gen-custom-toggle" type="checkbox" />
+                    <span class="ios-switch-track"><span class="ios-switch-thumb"></span></span>
+                    <span class="card-title" data-i18n="custom_settings">Use custom settings</span>
+                  </label>
+                  <button id="gen-save-preset-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="save_custom_preset">Save as preset</button>
+                </div>
+                <div id="gen-custom-body" class="collapsible-body">
+                  <div class="hint-text" data-i18n="custom_panel_hint"></div>
+                  <div class="form-grid-2">
+                    <div class="field">
+                      <label for="custom-stop-at" data-i18n="custom_layers">Output layers</label>
+                      <input id="custom-stop-at" class="glass-input mono" type="text" />
+                    </div>
+                    <div class="field">
+                      <label for="custom-max-res" data-i18n="custom_resolution">Max resolution</label>
+                      <input id="custom-max-res" class="glass-input mono" type="text" />
+                    </div>
+                    <div class="field">
+                      <label for="custom-random" data-i18n="custom_random">Random samples</label>
+                      <input id="custom-random" class="glass-input mono" type="text" />
+                    </div>
+                    <div class="field">
+                      <label for="custom-mutated" data-i18n="custom_mutated">Mutated samples</label>
+                      <input id="custom-mutated" class="glass-input mono" type="text" />
+                    </div>
+                    <div class="field">
+                      <label for="custom-save-at" data-i18n="custom_save_at">Save checkpoints</label>
+                      <input id="custom-save-at" class="glass-input mono" type="text" />
+                    </div>
+                    <div class="field">
+                      <label for="custom-preprocess" data-i18n="preprocess_mode">Preprocess mode</label>
+                      <select id="custom-preprocess" class="glass-select">
+                        <option value="none">none</option>
+                        <option value="luma_band">luma_band</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sticky Action Dock -->
+            <div class="glass-surface sticky-dock">
+              <button id="gen-start-btn" class="glass-btn glass-btn-primary glass-btn-lg" style="flex: 1; min-width: 0;" type="button" data-i18n="start_generate">Generate with current settings</button>
+              <button id="gen-stop-btn" class="glass-btn glass-btn-danger glass-btn-lg" style="flex-shrink: 0;" type="button" disabled data-i18n="stop_generate">Stop</button>
+              <button id="gen-open-output-btn" class="glass-btn glass-btn-icon" type="button" data-i18n-title="open_output" title="Open output folder" aria-label="Open output folder">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Right Preview Stage -->
+          <div class="glass-surface preview-stage">
+            <div class="stage-header">
+              <div class="form-row">
+                <span class="card-title" data-i18n="preview">Preview</span>
+                <span id="gen-preview-filename" class="badge-pill mono" style="display: none;"></span>
+              </div>
+              <span class="stage-note" data-i18n="preview_accuracy_note"></span>
+            </div>
+            <div class="glass-recessed stage-viewport">
+              <img id="gen-preview-img" alt="Preview" />
+              <div id="gen-preview-empty" class="stage-empty" data-i18n="preview_hint">Select an image or JSON to preview it here.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: IMPORT FH6 -->
+      <section id="tab-import" class="tab-panel">
+        <div class="split-layout">
+          <div class="col-left">
+            <div class="col-scroll">
+              <!-- Step 1: Game -->
+              <div class="glass-surface glass-card">
+                <div class="card-header">
+                  <span class="card-title" data-i18n="step_game">Step 1 - Game</span>
+                  <button id="imp-refresh-proc-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="refresh">Refresh</button>
+                </div>
+                <div class="hint-text" data-i18n="step_game_hint"></div>
+                <div class="form-grid-2">
+                  <div class="field">
+                    <label for="imp-game-select" data-i18n="game_profile">Game profile</label>
+                    <select id="imp-game-select" class="glass-select"></select>
+                  </div>
+                  <div class="field">
+                    <label for="imp-pid-input" data-i18n="pid">PID</label>
+                    <input id="imp-pid-input" class="glass-input mono" type="text" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Step 2: Template -->
+              <div class="glass-surface glass-card">
+                <div class="card-header">
+                  <span class="card-title" data-i18n="step_template">Step 2 - Template</span>
+                </div>
+                <div class="hint-text" data-i18n="step_template_hint"></div>
+                <div class="field">
+                  <label for="imp-layer-count" data-i18n="layer_count">Template layer count</label>
+                  <input id="imp-layer-count" class="glass-input mono" style="font-size: 15px; font-weight: 600;" type="text" placeholder="e.g. 3000" />
+                </div>
+              </div>
+
+              <!-- Step 3: JSON Queue -->
+              <div class="glass-surface glass-card">
+                <div class="card-header">
+                  <span class="card-title" data-i18n="step_json">Step 3 - JSON</span>
+                  <div class="form-row">
+                    <button id="imp-use-outputs-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="use_outputs">Use generated JSON</button>
+                    <button id="imp-add-json-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="add_json">Add JSON</button>
+                  </div>
+                </div>
+                <div class="hint-text" data-i18n="step_json_hint"></div>
+                <div id="imp-json-list" class="glass-recessed queue-list tall"></div>
+              </div>
+
+              <!-- Step 4: Import & Advanced -->
+              <div class="glass-surface glass-card">
+                <div class="card-header">
+                  <span class="card-title" data-i18n="step_import">Step 4 - Import</span>
+                  <button id="imp-advanced-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="show_advanced">Show advanced</button>
+                </div>
+                <div class="hint-text" data-i18n="step_import_hint"></div>
+                <div id="imp-admin-banner" class="callout-banner">
+                  <span data-i18n="admin_note"></span>
+                </div>
+                <div id="imp-advanced-body" class="collapsible-body">
+                  <div class="form-grid-2">
+                    <div class="field">
+                      <label for="imp-count-addr" data-i18n="manual_count">Layer count address</label>
+                      <input id="imp-count-addr" class="glass-input mono" type="text" placeholder="0x..." />
+                    </div>
+                    <div class="field">
+                      <label for="imp-table-addr" data-i18n="manual_table">Layer table address</label>
+                      <input id="imp-table-addr" class="glass-input mono" type="text" placeholder="0x..." />
+                    </div>
+                  </div>
+                  <button id="imp-auto-locate-btn" class="glass-btn" type="button" data-i18n="auto_locate">Auto-locate FH6</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-surface sticky-dock">
+              <button id="imp-start-btn" class="glass-btn glass-btn-primary glass-btn-lg" style="flex: 1;" type="button" data-i18n="import_json">Import JSON</button>
+            </div>
+          </div>
+
+          <!-- Right Import Preview Stage -->
+          <div class="glass-surface preview-stage">
+            <div class="stage-header">
+              <div class="form-row">
+                <span class="card-title" data-i18n="import_preview">Selected JSON preview</span>
+                <span id="imp-preview-filename" class="badge-pill mono" style="display: none;"></span>
+              </div>
+              <span class="stage-note" data-i18n="preview_accuracy_note"></span>
+            </div>
+            <div class="glass-recessed stage-viewport">
+              <img id="imp-preview-img" alt="JSON Preview" />
+              <div id="imp-preview-empty" class="stage-empty" data-i18n="preview_hint">Select an image or JSON to preview it here.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PROTOTYPE PLACEHOLDER TABS (Region Paint, Text Vinyl, Export, Tutorial) -->
+      <section id="tab-region" class="tab-panel">
+        <div class="proto-stage">
+          <div class="glass-surface glass-card proto-card">
+            <span class="badge-pill accent">Liquid Glass Prototype</span>
+            <h2 style="margin: 4px 0 0; font-size: 18px;" data-i18n="region_paint_tab">Region Paint</h2>
+            <p class="hint-text" style="margin: 0;">Interactive Region Paint canvas & mask tools are scheduled for the next milestone. You can open the Classic UI anytime without losing your files.</p>
+            <button class="glass-btn glass-btn-primary open-legacy-btn" type="button">Open Classic UI (--legacy-ui)</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-text" class="tab-panel">
+        <div class="proto-stage">
+          <div class="glass-surface glass-card proto-card">
+            <span class="badge-pill accent">Liquid Glass Prototype</span>
+            <h2 style="margin: 4px 0 0; font-size: 18px;" data-i18n="text_tab">Text Vinyl</h2>
+            <p class="hint-text" style="margin: 0;">Text Vinyl Studio (CJK/Universal fonts, tracing, color editor) is scheduled for the next milestone.</p>
+            <button class="glass-btn glass-btn-primary open-legacy-btn" type="button">Open Classic UI (--legacy-ui)</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-export" class="tab-panel">
+        <div class="proto-stage">
+          <div class="glass-surface glass-card proto-card">
+            <span class="badge-pill accent">Liquid Glass Prototype</span>
+            <h2 style="margin: 4px 0 0; font-size: 18px;" data-i18n="export_tab">Export</h2>
+            <p class="hint-text" style="margin: 0;">Full-Shape Export is scheduled for the next milestone. Use Classic UI when exporting directly from FH6.</p>
+            <button class="glass-btn glass-btn-primary open-legacy-btn" type="button">Open Classic UI (--legacy-ui)</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-tutorial" class="tab-panel">
+        <div class="proto-stage">
+          <div class="glass-surface glass-card proto-card" style="max-width: 680px; text-align: left; align-items: stretch;">
+            <div class="card-header">
+              <span class="badge-pill accent">Forza Painter FH6</span>
+              <button id="open-market-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="open_market">Open Market</button>
+            </div>
+            <p class="hint-text" style="margin: 0;" data-i18n="market_banner"></p>
+            <pre id="tutorial-body" class="glass-recessed log-output" style="max-height: 360px; font-family: var(--font-sans);"></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Collapsible Telemetry & Log Dock -->
+    <footer class="telemetry-dock">
+      <div id="log-drawer" class="glass-surface log-drawer">
+        <div class="card-header">
+          <span class="card-title" data-i18n="logs">Logs</span>
+          <div class="form-row">
+            <button id="export-logs-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="export_logs">Export detailed log</button>
+            <button id="close-logs-btn" class="glass-btn glass-btn-sm" type="button">✕</button>
+          </div>
+        </div>
+        <div id="log-output" class="glass-recessed log-output"></div>
+      </div>
+
+      <div class="glass-dock telemetry-bar">
+        <span id="status-dot" class="status-dot live"></span>
+        <span id="status-text" style="font-weight: 600; font-size: 12px; min-width: 72px;">Ready</span>
+        <div class="progress-track">
+          <div id="progress-fill" class="progress-fill"></div>
+        </div>
+        <span id="progress-text" class="progress-readout"></span>
+        <span id="engine-badge" class="engine-label mono">Turbo GPU</span>
+        <button id="toggle-logs-btn" class="glass-btn glass-btn-sm" type="button">
+          <span data-i18n="logs">Logs</span>
+          <span id="logs-chevron">▴</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Save Preset Modal -->
+  <div id="save-preset-modal" class="modal-backdrop">
+    <div class="glass-modal" style="max-width: 400px;">
+      <div class="card-header">
+        <span class="card-title" style="font-size: 15px;" data-i18n="save_custom_preset">Save as preset</span>
+        <button id="save-preset-cancel" class="glass-btn glass-btn-sm" type="button">✕</button>
+      </div>
+      <div class="field">
+        <label for="save-preset-name">Preset name (.ini)</label>
+        <input id="save-preset-name" class="glass-input" type="text" placeholder="my-custom-preset" />
+      </div>
+      <div class="form-row" style="justify-content: flex-end;">
+        <button id="save-preset-confirm" class="glass-btn glass-btn-primary" type="button" data-i18n="save_custom_preset">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Update Available Modal -->
+  <div id="update-modal" class="modal-backdrop">
+    <div class="glass-modal">
+      <div class="card-header">
+        <span id="update-modal-title" class="card-title" style="font-size: 15px;" data-i18n="update_available_title">Update</span>
+        <button id="update-close-btn" class="glass-btn glass-btn-sm" type="button">✕</button>
+      </div>
+      <div id="update-modal-msg" class="hint-text"></div>
+      <pre id="update-modal-changelog" class="glass-recessed log-output" style="max-height: 280px;"></pre>
+      <div class="form-row" style="justify-content: flex-end;">
+        <button id="update-later-btn" class="glass-btn" type="button" data-i18n="update_later">Later</button>
+        <button id="update-open-btn" class="glass-btn glass-btn-primary" type="button" data-i18n="update_open_page">Open release page</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
