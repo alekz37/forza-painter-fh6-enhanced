@@ -4,9 +4,8 @@
 #define EVAL_WG_SIZE 64
 
 __kernel void generate_and_eval_candidates(
-    __global const float *target_rgb,
+    __global const uchar4 *target_rgba,
     __global const float3 *target_lab,
-    __global const uchar *target_alpha,
     __global const float *canvas_rgb,
     __global const float3 *canvas_lab,
     __global const float *error_cdf,
@@ -33,6 +32,7 @@ __kernel void generate_and_eval_candidates(
     __local int l_bx0, l_by0, l_bx1, l_by1, l_stride, l_nx, l_sample_count;
     __local float l_inv_w2, l_inv_h2, l_sn, l_cs;
     __local float l_opt_r[6], l_opt_g[6], l_opt_b[6], l_alphas[6];
+    __local float3 l_opaque_lab;
     __local int l_num_alphas;
 
     __local float smem[9][EVAL_WG_SIZE];
@@ -158,10 +158,11 @@ __kernel void generate_and_eval_candidates(
         int py = by0 + gy * stride;
         int idx = py * img_w + px;
         if (inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
-            if (target_alpha[idx] >= 128) {
-                s_tr += target_rgb[idx * 3 + 0];
-                s_tg += target_rgb[idx * 3 + 1];
-                s_tb += target_rgb[idx * 3 + 2];
+            uchar4 trgba = target_rgba[idx];
+            if (trgba.w >= 128) {
+                s_tr += (float)trgba.x;
+                s_tg += (float)trgba.y;
+                s_tb += (float)trgba.z;
                 s_cr += canvas_rgb[idx * 3 + 0];
                 s_cg += canvas_rgb[idx * 3 + 1];
                 s_cb += canvas_rgb[idx * 3 + 2];
@@ -208,9 +209,9 @@ __kernel void generate_and_eval_candidates(
                 l_opt_g[0] = quantize_channel(tg / cnt, posterize_levels);
                 l_opt_b[0] = quantize_channel(tb / cnt, posterize_levels);
             } else {
-                const float cand_a[6] = {48.0f, 96.0f, 144.0f, 192.0f, 224.0f, 255.0f};
-                l_num_alphas = 6;
-                for (int m = 0; m < 6; ++m) {
+                const float cand_a[4] = {64.0f, 128.0f, 192.0f, 255.0f};
+                l_num_alphas = 4;
+                for (int m = 0; m < 4; ++m) {
                     float a_u8 = cand_a[m];
                     float af = a_u8 * (1.0f / 255.0f);
                     float inv_a = 1.0f - af;
@@ -220,6 +221,8 @@ __kernel void generate_and_eval_candidates(
                     l_opt_b[m] = quantize_channel((tb - inv_a * cb) / (af * cnt), posterize_levels);
                 }
             }
+            int om = l_num_alphas - 1;
+            l_opaque_lab = rgb255_to_oklab(l_opt_r[om], l_opt_g[om], l_opt_b[om]);
         }
     }
     barrier(CLK_LOCAL_MEM_FENCE);
@@ -251,25 +254,29 @@ __kernel void generate_and_eval_candidates(
     float e0_saved = smem[6][0];
     float trans_cnt_saved = smem[8][0];
     float err_m[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float3 olab = l_opaque_lab;
     for (int k = lid; k < scount; k += EVAL_WG_SIZE) {
         int gy = k / nx;
         int gx = k - gy * nx;
         int px = bx0 + gx * stride;
         int py = by0 + gy * stride;
         int idx = py * img_w + px;
-        if (target_alpha[idx] >= 128 && inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
-            float cr = canvas_rgb[idx * 3 + 0];
-            float cg = canvas_rgb[idx * 3 + 1];
-            float cb = canvas_rgb[idx * 3 + 2];
+        if (target_rgba[idx].w >= 128 && inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
             float3 tlab = target_lab[idx];
-            for (int m = 0; m < num_alphas; ++m) {
-                float af = l_alphas[m] * (1.0f / 255.0f);
-                float inv_a = 1.0f - af;
-                float nr = inv_a * cr + af * l_opt_r[m];
-                float ng = inv_a * cg + af * l_opt_g[m];
-                float nb = inv_a * cb + af * l_opt_b[m];
-                err_m[m] += perceptual_energy(rgb255_to_oklab(nr, ng, nb), tlab);
+            if (num_alphas > 1) {
+                float cr = canvas_rgb[idx * 3 + 0];
+                float cg = canvas_rgb[idx * 3 + 1];
+                float cb = canvas_rgb[idx * 3 + 2];
+                for (int m = 0; m < num_alphas - 1; ++m) {
+                    float af = l_alphas[m] * (1.0f / 255.0f);
+                    float inv_a = 1.0f - af;
+                    float nr = inv_a * cr + af * l_opt_r[m];
+                    float ng = inv_a * cg + af * l_opt_g[m];
+                    float nb = inv_a * cb + af * l_opt_b[m];
+                    err_m[m] += perceptual_energy(rgb255_to_oklab(nr, ng, nb), tlab);
+                }
             }
+            err_m[num_alphas - 1] += perceptual_energy(olab, tlab);
         }
     }
 

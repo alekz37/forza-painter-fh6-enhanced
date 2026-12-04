@@ -70,6 +70,7 @@ type FnCreateKernel = unsafe extern "system" fn(cl_program, *const c_char, *mut 
 type FnReleaseKernel = unsafe extern "system" fn(cl_kernel) -> cl_int;
 type FnSetKernelArg = unsafe extern "system" fn(cl_kernel, cl_uint, usize, *const c_void) -> cl_int;
 type FnEnqueueNDRangeKernel = unsafe extern "system" fn(cl_command_queue, cl_kernel, cl_uint, *const usize, *const usize, *const usize, cl_uint, *const cl_event, *mut cl_event) -> cl_int;
+type FnFlush = unsafe extern "system" fn(cl_command_queue) -> cl_int;
 type FnFinish = unsafe extern "system" fn(cl_command_queue) -> cl_int;
 
 pub struct OpenClApi {
@@ -93,6 +94,7 @@ pub struct OpenClApi {
     clReleaseKernel: FnReleaseKernel,
     clSetKernelArg: FnSetKernelArg,
     clEnqueueNDRangeKernel: FnEnqueueNDRangeKernel,
+    clFlush: FnFlush,
     clFinish: FnFinish,
 }
 
@@ -134,6 +136,7 @@ impl OpenClApi {
                 clReleaseKernel: load_sym(module, "clReleaseKernel")?,
                 clSetKernelArg: load_sym(module, "clSetKernelArg")?,
                 clEnqueueNDRangeKernel: load_sym(module, "clEnqueueNDRangeKernel")?,
+                clFlush: load_sym(module, "clFlush")?,
                 clFinish: load_sym(module, "clFinish")?,
             })
         }
@@ -470,6 +473,14 @@ impl ClContext {
         };
         if err != CL_SUCCESS {
             return Err(format!("clEnqueueReadBuffer failed: {err}"));
+        }
+        Ok(())
+    }
+
+    pub fn flush(&self) -> Result<(), String> {
+        let err = unsafe { (self.api.clFlush)(self.queue) };
+        if err != CL_SUCCESS {
+            return Err(format!("clFlush failed: {err}"));
         }
         Ok(())
     }

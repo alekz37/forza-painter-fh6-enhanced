@@ -151,17 +151,35 @@ pub fn compute_outside_distance_field(
     dist
 }
 
+#[allow(dead_code)]
 pub fn load_target_image(
     path: &Path,
     max_resolution: u32,
     allow_upscale: bool,
+) -> Result<LoadedImage, String> {
+    load_target_image_with_dims(path, max_resolution, allow_upscale, None)
+}
+
+pub fn load_target_image_with_dims(
+    path: &Path,
+    max_resolution: u32,
+    allow_upscale: bool,
+    forced_dims: Option<(u32, u32)>,
 ) -> Result<LoadedImage, String> {
     let img = image::open(path)
         .map_err(|e| format!("failed to open image {}: {e}", path.display()))?;
     let (orig_w, orig_h) = img.dimensions();
     let max_dim = orig_w.max(orig_h);
 
-    let (target_w, target_h, filter) = if max_resolution > 0 && max_dim > max_resolution {
+    let (target_w, target_h, filter) = if let Some((fw, fh)) = forced_dims.filter(|&(w, h)| w > 0 && h > 0) {
+        if (orig_w, orig_h) == (fw, fh) {
+            (orig_w, orig_h, None)
+        } else if fw > orig_w || fh > orig_h {
+            (fw, fh, Some(FilterType::CatmullRom))
+        } else {
+            (fw, fh, Some(FilterType::Lanczos3))
+        }
+    } else if max_resolution > 0 && max_dim > max_resolution {
         let ratio = max_resolution as f64 / max_dim as f64;
         let new_w = ((orig_w as f64 * ratio).round() as u32).max(1);
         let new_h = ((orig_h as f64 * ratio).round() as u32).max(1);
@@ -377,6 +395,20 @@ mod tests {
 
         let capped = load_target_image(&p, 200, true).unwrap();
         assert_eq!((capped.width, capped.height), (200, 100));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_target_image_with_forced_dims_overrides_no_upscale() {
+        let dir = std::env::temp_dir().join("fp_turbo_forced_dims_test");
+        let _ = fs::create_dir_all(&dir);
+        let p = dir.join("small.png");
+        let img = RgbaImage::from_pixel(200, 100, Rgba([120, 180, 240, 255]));
+        img.save(&p).unwrap();
+
+        let forced = load_target_image_with_dims(&p, 1024, false, Some((768, 384))).unwrap();
+        assert_eq!((forced.width, forced.height), (768, 384));
 
         let _ = fs::remove_dir_all(&dir);
     }

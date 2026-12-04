@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import sys
+import threading
+import time
+
 import pytest
 from PIL import Image
 
 import ui_preferences
+import ui_bridge.controller as controller_mod
 from ui_bridge.controller import LiquidGlassController
 
 
@@ -118,3 +123,54 @@ class TestLiquidGlassController:
         ctrl = LiquidGlassController()
         res = ctrl.get_ingame_preview_data("json", str(tmp_path / "does_not_exist.json"))
         assert res["ok"] is False
+
+    def test_start_generate_uses_resolved_turbo_exe(self, isolated_prefs, tmp_path, monkeypatch):
+        turbo_exe = tmp_path / "forza-painter-turbo.exe"
+        turbo_exe.write_bytes(b"MZ")
+        missing_legacy = tmp_path / "missing-legacy.exe"
+        img = tmp_path / "sample.png"
+        Image.new("RGB", (16, 16), (255, 0, 0)).save(img)
+
+        monkeypatch.setattr(controller_mod, "GENERATOR_EXE", missing_legacy)
+        monkeypatch.setattr(controller_mod, "resolve_generator_exe", lambda _eng: turbo_exe)
+        monkeypatch.setattr(controller_mod, "turbo_generator_available", lambda: True)
+
+        ctrl = LiquidGlassController()
+        ctrl.selected_engine_key = "turbo"
+        ctrl.images = [img]
+
+        started = threading.Event()
+
+        def fake_worker(_setting, _jobs):
+            started.set()
+
+        monkeypatch.setattr(ctrl, "_generate_worker", fake_worker)
+        res = ctrl.start_generate({})
+        assert res["ok"] is True
+        assert started.wait(timeout=1.0)
+
+    def test_refresh_processes_preserves_selected_pid_game(self, isolated_prefs, monkeypatch):
+        ctrl = LiquidGlassController()
+        fake_procs = [
+            {"label": "FH5 (pid 101)", "profile": "fh5", "pid": 101},
+            {"label": "FH6 (pid 202)", "profile": "fh6", "pid": 202},
+        ]
+        app_mod = controller_mod._app_helpers()
+        monkeypatch.setattr(app_mod, "game_processes", lambda: fake_procs)
+        ctrl.selected_pid_label = "FH6 (pid 202)"
+        ctrl.selected_game = "fh5"
+
+        payload = ctrl.refresh_processes()
+        assert payload["selected_pid"] == "FH6 (pid 202)"
+        assert payload["selected_game"] == "fh6"
+
+    def test_run_helper_subprocess_times_out_without_newline(self, isolated_prefs):
+        ctrl = LiquidGlassController()
+        t0 = time.monotonic()
+        code = ctrl._run_helper_subprocess(
+            [sys.executable, "-c", "import time; time.sleep(5)"],
+            timeout=1,
+        )
+        elapsed = time.monotonic() - t0
+        assert code == 124
+        assert elapsed < 3.5

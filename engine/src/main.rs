@@ -11,12 +11,14 @@ use std::env;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process;
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use batch_select::{effective_batch_limit, select_disjoint_batch, BatchPolicy};
 use cli::parse_args;
 use gpu_engine::{gpu_shape_to_record, shape_record_to_gpu, GpuEngine, GpuShape};
-use image_io::{load_target_image, save_preview_png};
+use image_io::{load_target_image_with_dims, save_preview_png};
 use ini::GeneratorSettings;
 use json_io::{load_resume_shapes, save_geometry_atomic, ShapeRecord};
 
@@ -40,6 +42,103 @@ fn resolve_seed(arg_seed: Option<u64>) -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0x5EED_CAFE_BABE_1234)
+}
+
+struct PreviewSlot {
+    pending: Option<(Vec<f32>, u32, u32)>,
+    stop: bool,
+}
+
+struct PreviewWorker {
+    state: Arc<(Mutex<PreviewSlot>, Condvar)>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl PreviewWorker {
+    fn new(
+        path: PathBuf,
+        width: u32,
+        height: u32,
+        target_rgba: Arc<Vec<u8>>,
+        has_transparency: bool,
+        max_preview_size: u32,
+    ) -> Self {
+        let state = Arc::new((
+            Mutex::new(PreviewSlot {
+                pending: None,
+                stop: false,
+            }),
+            Condvar::new(),
+        ));
+        let worker_state = Arc::clone(&state);
+        let handle = thread::spawn(move || loop {
+            let job = {
+                let mut guard = worker_state.0.lock().unwrap();
+                while guard.pending.is_none() && !guard.stop {
+                    guard = worker_state.1.wait(guard).unwrap();
+                }
+                if let Some(item) = guard.pending.take() {
+                    Some(item)
+                } else if guard.stop {
+                    None
+                } else {
+                    continue;
+                }
+            };
+            let Some((canvas_rgb, cur_layer, stop_at)) = job else {
+                break;
+            };
+            match save_preview_png(
+                &path,
+                width,
+                height,
+                &canvas_rgb,
+                &target_rgba,
+                has_transparency,
+                max_preview_size,
+            ) {
+                Ok(()) => {
+                    println!(
+                        "[{}/{}] Saved preview snapshot: {}",
+                        cur_layer,
+                        stop_at,
+                        path.display()
+                    );
+                    flush_stdout();
+                }
+                Err(err) => {
+                    eprintln!("Warning: skipped preview update: {err}");
+                }
+            }
+        });
+        Self {
+            state,
+            handle: Some(handle),
+        }
+    }
+
+    fn submit(&self, canvas_rgb: Vec<f32>, cur_layer: u32, stop_at: u32) {
+        let mut guard = self.state.0.lock().unwrap();
+        guard.pending = Some((canvas_rgb, cur_layer, stop_at));
+        self.state.1.notify_one();
+    }
+
+    fn finish(&mut self) {
+        {
+            let mut guard = self.state.0.lock().unwrap();
+            guard.stop = true;
+            self.state.1.notify_all();
+        }
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+impl Drop for PreviewWorker {
+    fn drop(&mut self) {
+        self.finish();
+    }
 }
 
 fn run() -> Result<(), String> {
@@ -66,8 +165,23 @@ fn run() -> Result<(), String> {
     println!("Version: forza-painter-turbo v0.2.0");
     flush_stdout();
 
+    let preloaded_resume = if let Some(ref resume_path) = args.resume_path {
+        Some(load_resume_shapes(resume_path)?)
+    } else {
+        None
+    };
+    let forced_dims = preloaded_resume.as_ref().and_then(|resumed| {
+        let bg = &resumed[0];
+        if bg.shape_type == 1 && bg.data.len() >= 4 && bg.data[2] > 0 && bg.data[3] > 0 {
+            Some((bg.data[2] as u32, bg.data[3] as u32))
+        } else {
+            None
+        }
+    });
+
     let allow_upscale = args.resume_path.is_none() && !args.render_only;
-    let loaded_img = load_target_image(&args.image_path, settings.max_resolution, allow_upscale)?;
+    let loaded_img =
+        load_target_image_with_dims(&args.image_path, settings.max_resolution, allow_upscale, forced_dims)?;
     let engine = GpuEngine::new(loaded_img.width, loaded_img.height)?;
     println!(
         "Loaded image: {} ({}x{}), transparency={}",
@@ -88,8 +202,7 @@ fn run() -> Result<(), String> {
 
     let is_resumed = args.resume_path.is_some();
     let mut shapes: Vec<ShapeRecord> = Vec::new();
-    let bg_color = if let Some(ref resume_path) = args.resume_path {
-        let resumed = load_resume_shapes(resume_path)?;
+    let bg_color = if let Some(resumed) = preloaded_resume {
         let bg = resumed[0].color;
         shapes = resumed;
         bg
@@ -139,12 +252,28 @@ fn run() -> Result<(), String> {
         .clone()
         .unwrap_or_else(|| default_output_prefix(&args.image_path));
 
+    let img_w = loaded_img.width;
+    let img_h = loaded_img.height;
+    let has_transparency = loaded_img.has_transparency;
+    let target_rgba = Arc::new(loaded_img.rgba);
+    let mut preview_worker = args.preview_path.as_ref().map(|prev_path| {
+        PreviewWorker::new(
+            prev_path.clone(),
+            img_w,
+            img_h,
+            Arc::clone(&target_rgba),
+            has_transparency,
+            settings.max_preview_size,
+        )
+    });
+
     let mut cur_layer = (shapes.len().saturating_sub(1)) as u32;
     let stop_at = settings.stop_at;
     let policy = BatchPolicy::default();
     let mut saved_checkpoints: HashSet<u32> = HashSet::new();
     let mut cull_stage = 0u8;
     let mut last_preview_write: Option<Instant> = None;
+    let mut last_preview_layer: Option<u32> = None;
 
     if cur_layer < stop_at && args.importance_ratio > 0.0 {
         session.update_error_grid_and_cdf(None)?;
@@ -207,8 +336,9 @@ fn run() -> Result<(), String> {
             raw_samples.clamp(16384, 131_072)
         };
 
-        let attempt_seed =
-            seed.wrapping_add((consecutive_misses as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let attempt_seed = seed
+            .wrapping_add((consecutive_misses as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+            .wrapping_add((cull_stage as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9));
         let mut candidates = session.evaluate_candidates(
             sample_count,
             cur_layer,
@@ -298,35 +428,16 @@ fn run() -> Result<(), String> {
             }
         }
         if need_preview {
-            if let Some(ref prev_path) = args.preview_path {
+            if let Some(ref worker) = preview_worker {
                 let allow_write = cur_layer == stop_at
                     || last_preview_write
                         .map(|t| t.elapsed() >= Duration::from_millis(300))
                         .unwrap_or(true);
                 if allow_write {
                     let canvas_rgb = session.read_canvas_rgb()?;
-                    match save_preview_png(
-                        prev_path,
-                        loaded_img.width,
-                        loaded_img.height,
-                        &canvas_rgb,
-                        &loaded_img.rgba,
-                        loaded_img.has_transparency,
-                        settings.max_preview_size,
-                    ) {
-                        Ok(()) => {
-                            last_preview_write = Some(Instant::now());
-                            println!(
-                                "[{}/{}] Saved preview snapshot: {}",
-                                cur_layer,
-                                stop_at,
-                                prev_path.display()
-                            );
-                        }
-                        Err(err) => {
-                            eprintln!("Warning: skipped preview update: {err}");
-                        }
-                    }
+                    worker.submit(canvas_rgb, cur_layer, stop_at);
+                    last_preview_write = Some(Instant::now());
+                    last_preview_layer = Some(cur_layer);
                 }
             }
         }
@@ -336,19 +447,12 @@ fn run() -> Result<(), String> {
     let final_json = PathBuf::from(format!("{}.json", out_prefix.display()));
     save_geometry_atomic(&final_json, &shapes)?;
 
-    if let Some(ref prev_path) = args.preview_path {
-        let canvas_rgb = session.read_canvas_rgb()?;
-        if let Err(err) = save_preview_png(
-            prev_path,
-            loaded_img.width,
-            loaded_img.height,
-            &canvas_rgb,
-            &loaded_img.rgba,
-            loaded_img.has_transparency,
-            settings.max_preview_size,
-        ) {
-            eprintln!("Warning: skipped final preview update: {err}");
+    if let Some(ref mut worker) = preview_worker {
+        if last_preview_layer != Some(cur_layer) {
+            let canvas_rgb = session.read_canvas_rgb()?;
+            worker.submit(canvas_rgb, cur_layer, stop_at);
         }
+        worker.finish();
     }
 
     println!("FINISHED");

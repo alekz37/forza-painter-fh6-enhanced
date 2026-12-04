@@ -1,9 +1,8 @@
 // Surgical proportional multi-family GPU hill-climb + Oklab RGB micro-polish.
 
 __kernel void hill_climb_step(
-    __global const float *target_rgb,
+    __global const uchar4 *target_rgba,
     __global const float3 *target_lab,
-    __global const uchar *target_alpha,
     __global const float *canvas_rgb,
     __global const float3 *canvas_lab,
     __global const GpuShape *seeds,
@@ -31,6 +30,7 @@ __kernel void hill_climb_step(
     __local int l_bx0, l_by0, l_bx1, l_by1, l_stride, l_nx, l_scount;
     __local float l_inv_w2, l_inv_h2, l_sn, l_cs;
     __local float l_opt_r, l_opt_g, l_opt_b;
+    __local float3 l_opaque_lab;
     __local int l_valid, l_fixed_color;
     __local float smem[9][EVAL_WG_SIZE];
 
@@ -57,7 +57,9 @@ __kernel void hill_climb_step(
             float rot_step = max(1.5f, 24.0f * round_scale);
             float alpha_step = max(3.0f, 36.0f * round_scale);
 
-            int fam = (mut_idx - 1) % 96;
+            int denom = max(1, mutations_per_seed - 1);
+            int fam = ((mut_idx - 1) * 96) / denom;
+            if (fam >= 96) fam = 95;
             if (polish_color != 0 && fam >= 72) {
                 // Keep geometry fixed and micro-polish RGB in Oklab space to remove sRGB bias
                 fixed_color = 1;
@@ -142,7 +144,8 @@ __kernel void hill_climb_step(
         int bw = max(1, bx1 - bx0 + 1);
         int bh = max(1, by1 - by0 + 1);
         int area = bw * bh;
-        int stride = (area > 49152) ? clamp((int)ceil(native_sqrt((float)area / 49152.0f)), 1, 4) : 1;
+        int max_px = (round_scale >= 0.25f) ? 12288 : 49152;
+        int stride = (area > max_px) ? clamp((int)ceil(native_sqrt((float)area / (float)max_px)), 1, 4) : 1;
         int nx = (bw + stride - 1) / stride;
         int ny = (bh + stride - 1) / stride;
 
@@ -194,11 +197,12 @@ __kernel void hill_climb_step(
         int py = by0 + gy * stride;
         int idx = py * img_w + px;
         if (inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
-            if (target_alpha[idx] >= 128) {
+            uchar4 trgba = target_rgba[idx];
+            if (trgba.w >= 128) {
                 if (l_fixed_color == 0) {
-                    s_tr += target_rgb[idx * 3 + 0];
-                    s_tg += target_rgb[idx * 3 + 1];
-                    s_tb += target_rgb[idx * 3 + 2];
+                    s_tr += (float)trgba.x;
+                    s_tg += (float)trgba.y;
+                    s_tb += (float)trgba.z;
                     s_cr += canvas_rgb[idx * 3 + 0];
                     s_cg += canvas_rgb[idx * 3 + 1];
                     s_cb += canvas_rgb[idx * 3 + 2];
@@ -252,6 +256,9 @@ __kernel void hill_climb_step(
                 l_opt_g = quantize_channel((smem[1][0] - inv_a * smem[4][0]) / (af * cnt), posterize_levels);
                 l_opt_b = quantize_channel((smem[2][0] - inv_a * smem[5][0]) / (af * cnt), posterize_levels);
             }
+            if (l_alpha == 255) {
+                l_opaque_lab = rgb255_to_oklab(l_opt_r, l_opt_g, l_opt_b);
+            }
         }
     }
     barrier(CLK_LOCAL_MEM_FENCE);
@@ -273,17 +280,31 @@ __kernel void hill_climb_step(
     float opt_b = l_opt_b;
     float e1 = 0.0f;
 
-    for (int k = lid; k < scount; k += EVAL_WG_SIZE) {
-        int gy = k / nx;
-        int gx = k - gy * nx;
-        int px = bx0 + gx * stride;
-        int py = by0 + gy * stride;
-        int idx = py * img_w + px;
-        if (target_alpha[idx] >= 128 && inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
-            float nr = inv_a * canvas_rgb[idx * 3 + 0] + af * opt_r;
-            float ng = inv_a * canvas_rgb[idx * 3 + 1] + af * opt_g;
-            float nb = inv_a * canvas_rgb[idx * 3 + 2] + af * opt_b;
-            e1 += perceptual_energy(rgb255_to_oklab(nr, ng, nb), target_lab[idx]);
+    if (l_alpha == 255) {
+        float3 olab = l_opaque_lab;
+        for (int k = lid; k < scount; k += EVAL_WG_SIZE) {
+            int gy = k / nx;
+            int gx = k - gy * nx;
+            int px = bx0 + gx * stride;
+            int py = by0 + gy * stride;
+            int idx = py * img_w + px;
+            if (target_rgba[idx].w >= 128 && inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
+                e1 += perceptual_energy(olab, target_lab[idx]);
+            }
+        }
+    } else {
+        for (int k = lid; k < scount; k += EVAL_WG_SIZE) {
+            int gy = k / nx;
+            int gx = k - gy * nx;
+            int px = bx0 + gx * stride;
+            int py = by0 + gy * stride;
+            int idx = py * img_w + px;
+            if (target_rgba[idx].w >= 128 && inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
+                float nr = inv_a * canvas_rgb[idx * 3 + 0] + af * opt_r;
+                float ng = inv_a * canvas_rgb[idx * 3 + 1] + af * opt_g;
+                float nb = inv_a * canvas_rgb[idx * 3 + 2] + af * opt_b;
+                e1 += perceptual_energy(rgb255_to_oklab(nr, ng, nb), target_lab[idx]);
+            }
         }
     }
 
@@ -318,5 +339,62 @@ __kernel void hill_climb_step(
         out_sh.bx1 = l_bx1;
         out_sh.by1 = l_by1;
         mutants_out[g] = out_sh;
+    }
+}
+
+__kernel void reduce_hc_winners(
+    __global const GpuShape *mutants,
+    __global GpuShape *seeds,
+    __global const int *orig_boxes,
+    int num_seeds,
+    int mutations_per_seed,
+    int enforce_pad
+) {
+    int seed_idx = get_group_id(0);
+    if (seed_idx >= num_seeds) return;
+    int lid = get_local_id(0);
+
+    int obx0 = 0, oby0 = 0, obx1 = 0, oby1 = 0;
+    if (enforce_pad != 0) {
+        obx0 = orig_boxes[seed_idx * 4 + 0] - 48;
+        oby0 = orig_boxes[seed_idx * 4 + 1] - 48;
+        obx1 = orig_boxes[seed_idx * 4 + 2] + 48;
+        oby1 = orig_boxes[seed_idx * 4 + 3] + 48;
+    }
+
+    int base = seed_idx * mutations_per_seed;
+    float best_d = 1e30f;
+    int best_i = -1;
+    for (int i = lid; i < mutations_per_seed; i += EVAL_WG_SIZE) {
+        GpuShape m = mutants[base + i];
+        if (m.a > 0
+            && isfinite(m.delta)
+            && (enforce_pad == 0 || (m.bx0 >= obx0 && m.by0 >= oby0 && m.bx1 <= obx1 && m.by1 <= oby1)))
+        {
+            if (m.delta < best_d) {
+                best_d = m.delta;
+                best_i = i;
+            }
+        }
+    }
+
+    __local float l_delta[EVAL_WG_SIZE];
+    __local int l_idx[EVAL_WG_SIZE];
+    l_delta[lid] = best_d;
+    l_idx[lid] = best_i;
+    barrier(CLK_LOCAL_MEM_FENCE);
+
+    for (int off = EVAL_WG_SIZE >> 1; off > 0; off >>= 1) {
+        if (lid < off) {
+            if (l_delta[lid + off] < l_delta[lid]) {
+                l_delta[lid] = l_delta[lid + off];
+                l_idx[lid] = l_idx[lid + off];
+            }
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+
+    if (lid == 0 && l_idx[0] >= 0) {
+        seeds[seed_idx] = mutants[base + l_idx[0]];
     }
 }

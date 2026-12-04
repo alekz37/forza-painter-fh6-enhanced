@@ -62,6 +62,7 @@ from generator_backend import (
     load_settings,
     prepare_generation_copies,
     preprocess_input_image,
+    resolve_generator_exe,
     turbo_generator_available,
     write_custom_settings,
     write_user_settings_preset,
@@ -373,10 +374,14 @@ class LiquidGlassController:
         app_mod = _app_helpers()
         self.processes = app_mod.game_processes()
         if self.processes:
-            labels = [p["label"] for p in self.processes]
-            if self.selected_pid_label not in labels:
-                self.selected_pid_label = self.processes[0]["label"]
-            self.selected_game = self.processes[0]["profile"]
+            matched = next(
+                (p for p in self.processes if p["label"] == self.selected_pid_label),
+                None,
+            )
+            if matched is None:
+                matched = self.processes[0]
+                self.selected_pid_label = matched["label"]
+            self.selected_game = matched["profile"]
         else:
             self.selected_pid_label = ""
         payload = {
@@ -1104,11 +1109,12 @@ class LiquidGlassController:
         else:
             setting = base_setting
 
-        if not GENERATOR_EXE.exists():
+        generator_exe = resolve_generator_exe(self.selected_engine_key)
+        if not generator_exe.exists():
             with self.generation_lock:
                 self.generation_running = False
-            self._log_line(f"Missing generator: {GENERATOR_EXE}")
-            return {"ok": False, "error": f"Missing generator: {GENERATOR_EXE}"}
+            self._log_line(f"Missing generator: {generator_exe}")
+            return {"ok": False, "error": f"Missing generator: {generator_exe}"}
 
         self.shutdown_event.clear()
         self._reset_generation_eta()
@@ -1438,34 +1444,60 @@ class LiquidGlassController:
         )
         if proc is None:
             return 130
-        started = time.time()
+        started = time.monotonic()
+        out_queue: queue.Queue[str | None] = queue.Queue()
+
+        def _reader():
+            try:
+                assert proc.stdout is not None
+                for raw_line in proc.stdout:
+                    out_queue.put(raw_line)
+            finally:
+                out_queue.put(None)
+
+        reader = threading.Thread(target=_reader, daemon=True)
+        reader.start()
+
+        def _handle_line(raw_line: str) -> None:
+            self._record_detail(f"HELPER RAW: {raw_line.rstrip()}")
+            cleaned = raw_line.strip()
+            if cleaned and not any(
+                p in cleaned.lower()
+                for p in ("base:", "candidate score=", "layout candidate", "table[", "ptr=0x", "count=0x")
+            ):
+                self._log_line(cleaned)
+
+        eof_seen = False
         try:
-            assert proc.stdout is not None
             while True:
                 if self.shutdown_event.is_set():
                     self._terminate_process(proc)
                     return 130
-                line = proc.stdout.readline()
-                if line:
-                    self._record_detail(f"HELPER RAW: {line.rstrip()}")
-                    cleaned = line.strip()
-                    if cleaned and not any(
-                        p in cleaned.lower()
-                        for p in ("base:", "candidate score=", "layout candidate", "table[", "ptr=0x", "count=0x")
-                    ):
-                        self._log_line(cleaned)
-                if proc.poll() is not None:
-                    break
-                if timeout and time.time() - started > timeout:
+                if timeout and (time.monotonic() - started) > timeout:
                     self._terminate_process(proc)
                     self._log_line(f"Timed out after {timeout} seconds.")
                     return 124
-                time.sleep(0.05)
-            for line in proc.stdout.read().splitlines():
-                self._record_detail(f"HELPER RAW: {line.rstrip()}")
-                cleaned = line.strip()
-                if cleaned:
-                    self._log_line(cleaned)
+                try:
+                    item = out_queue.get(timeout=0.05)
+                except queue.Empty:
+                    if proc.poll() is not None and eof_seen:
+                        break
+                    continue
+                if item is None:
+                    eof_seen = True
+                    if proc.poll() is not None:
+                        break
+                    continue
+                _handle_line(item)
+
+            reader.join(timeout=1)
+            while True:
+                try:
+                    item = out_queue.get_nowait()
+                except queue.Empty:
+                    break
+                if item is not None:
+                    _handle_line(item)
             return proc.returncode
         finally:
             self._unregister_process(proc)

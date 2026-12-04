@@ -2,7 +2,6 @@
 
 __kernel void init_target_and_canvas(
     __global const uchar *target_rgba,
-    __global float *target_rgb,
     __global float3 *target_lab,
     __global uchar *target_alpha,
     __global float *canvas_rgb,
@@ -21,9 +20,6 @@ __kernel void init_target_and_canvas(
     float tb = (float)target_rgba[idx * 4 + 2];
     uchar ta = target_rgba[idx * 4 + 3];
 
-    target_rgb[idx * 3 + 0] = tr;
-    target_rgb[idx * 3 + 1] = tg;
-    target_rgb[idx * 3 + 2] = tb;
     target_lab[idx] = rgb255_to_oklab(tr, tg, tb);
     target_alpha[idx] = ta;
 
@@ -118,16 +114,39 @@ __kernel void rasterize_shapes_region(
     __global const GpuShape *shapes,
     int num_shapes,
     int img_w,
-    int img_h
+    int ux0,
+    int uy0,
+    int ux1,
+    int uy1
 ) {
-    int px = get_global_id(0);
-    int py = get_global_id(1);
-    if (px >= img_w || py >= img_h) return;
+    __local float l_sn[64];
+    __local float l_cs[64];
+    __local float l_iw2[64];
+    __local float l_ih2[64];
+
+    int lid = get_local_id(1) * get_local_size(0) + get_local_id(0);
+    if (lid < num_shapes && lid < 64) {
+        GpuShape sh = shapes[lid];
+        if (sh.shape_type == 16) {
+            float theta = (float)sh.rot_deg * (M_PI_F / 180.0f);
+            l_sn[lid] = sin(theta);
+            l_cs[lid] = cos(theta);
+            float fw = max(1.0f, (float)sh.w);
+            float fh = max(1.0f, (float)sh.h);
+            l_iw2[lid] = 1.0f / (fw * fw);
+            l_ih2[lid] = 1.0f / (fh * fh);
+        }
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+
+    int px = ux0 + get_global_id(0);
+    int py = uy0 + get_global_id(1);
+    if (px > ux1 || py > uy1) return;
 
     int idx = py * img_w + px;
-    float cr = canvas_rgb[idx * 3 + 0];
-    float cg = canvas_rgb[idx * 3 + 1];
-    float cb = canvas_rgb[idx * 3 + 2];
+    float cr = 0.0f;
+    float cg = 0.0f;
+    float cb = 0.0f;
     bool touched = false;
 
     for (int s_i = 0; s_i < num_shapes; ++s_i) {
@@ -144,21 +163,21 @@ __kernel void rasterize_shapes_region(
             hit = (fpx >= (float)sh.x - hw) && (fpx <= (float)sh.x + hw)
                && (fpy >= (float)sh.y - hh) && (fpy <= (float)sh.y + hh);
         } else if (sh.shape_type == 16) {
-            float theta = (float)sh.rot_deg * (M_PI_F / 180.0f);
-            float sn = sin(theta);
-            float cs = cos(theta);
-            float fw = max(1.0f, (float)sh.w);
-            float fh = max(1.0f, (float)sh.h);
-            hit = inside_fh6_ellipse(px, py, sh.x, sh.y, 1.0f / (fw * fw), 1.0f / (fh * fh), sn, cs);
+            hit = inside_fh6_ellipse(px, py, sh.x, sh.y, l_iw2[s_i], l_ih2[s_i], l_sn[s_i], l_cs[s_i]);
         }
 
         if (hit) {
+            if (!touched) {
+                cr = canvas_rgb[idx * 3 + 0];
+                cg = canvas_rgb[idx * 3 + 1];
+                cb = canvas_rgb[idx * 3 + 2];
+                touched = true;
+            }
             float alpha = (float)sh.a * (1.0f / 255.0f);
             float inv_a = 1.0f - alpha;
             cr = inv_a * cr + alpha * (float)sh.r;
             cg = inv_a * cg + alpha * (float)sh.g;
             cb = inv_a * cb + alpha * (float)sh.b;
-            touched = true;
         }
     }
 
@@ -174,7 +193,7 @@ __kernel void mark_visible_shapes(
     __global const uchar *target_alpha,
     __global const GpuShape *shapes,
     int num_shapes,
-    __global uchar *vis_flags,
+    __global uint *vis_flags,
     int img_w,
     int img_h
 ) {
@@ -208,7 +227,7 @@ __kernel void mark_visible_shapes(
         }
 
         if (hit) {
-            vis_flags[s_i] = (uchar)1;
+            atomic_xchg(&vis_flags[s_i], 1u);
             trans *= (1.0f - (float)sh.a * (1.0f / 255.0f));
             if (trans <= 0.004f) {
                 break;

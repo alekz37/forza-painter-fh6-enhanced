@@ -52,9 +52,9 @@ inline float3 rgb255_to_oklab(float r, float g, float b) {
     float m = 0.2119034982f * lr + 0.6806995451f * lg + 0.1073969566f * lb;
     float s = 0.0883024619f * lr + 0.2817188376f * lg + 0.6299787005f * lb;
 
-    float l_ = cbrt(fmax(l, 0.0f));
-    float m_ = cbrt(fmax(m, 0.0f));
-    float s_ = cbrt(fmax(s, 0.0f));
+    float l_ = (l > 1e-12f) ? native_powr(l, 0.33333334f) : 0.0f;
+    float m_ = (m > 1e-12f) ? native_powr(m, 0.33333334f) : 0.0f;
+    float s_ = (s > 1e-12f) ? native_powr(s, 0.33333334f) : 0.0f;
 
     float L = 0.2104542553f * l_ + 0.7936177850f * m_ - 0.0040720468f * s_;
     float A = 1.9779984951f * l_ - 2.4285922050f * m_ + 0.4505937099f * s_;
