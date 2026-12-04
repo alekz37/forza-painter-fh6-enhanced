@@ -174,3 +174,91 @@ class TestLiquidGlassController:
         elapsed = time.monotonic() - t0
         assert code == 124
         assert elapsed < 3.5
+
+    def test_legacy_ui_launcher_removed(self, isolated_prefs):
+        ctrl = LiquidGlassController()
+        assert not hasattr(ctrl, "launch_legacy_ui")
+
+    def test_region_set_image_and_state(self, isolated_prefs, tmp_path):
+        img = tmp_path / "region_src.png"
+        Image.new("RGB", (96, 64), (10, 180, 220)).save(img)
+
+        ctrl = LiquidGlassController()
+        res = ctrl.region_set_image(str(img))
+        assert res["ok"] is True
+        assert res["width"] == 96
+        assert res["height"] == 64
+        assert res["data_url"].startswith("data:image/png;base64,")
+
+        st = ctrl.region_get_state()
+        assert st["image_name"] == "region_src.png"
+        assert st["is_first_pass_done"] is False
+        assert st["running"] is False
+
+        fail = ctrl.region_start_pass({"region_layers": 100, "shapes": []})
+        assert fail["ok"] is False
+
+    def test_text_bootstrap_char_library_color_and_estimate(self, isolated_prefs):
+        ctrl = LiquidGlassController()
+        boot = ctrl.text_get_bootstrap()
+        assert len(boot["scripts"]) == 4
+        assert len(boot["presets"]) >= 4
+        assert "latin_extended" in boot["char_libraries"]
+
+        bench = ctrl.text_random_benchmark("universal")
+        assert isinstance(bench["text"], str) and len(bench["text"]) > 0
+
+        lib = ctrl.text_get_char_library("hiragana", page=0, query="")
+        assert lib["ok"] is True
+        assert len(lib["chars"]) > 10
+
+        saved = ctrl.text_save_color(255, 64, 32, 200)
+        assert saved["ok"] is True
+        assert saved["color"]["hex"] == "#ff4020"
+        assert len(saved["color"]["forza"]) == 3
+
+        cov = ctrl.text_check_coverage("FH6", "", "universal")
+        assert cov["ok"] is True
+
+        est = ctrl.text_estimate_layers({"text": "HI", "script": "universal", "cell_size": 4})
+        assert est["ok"] is True
+        assert est["total"] > 0
+
+    def test_text_generate_typed_end_to_end(self, isolated_prefs, tmp_path, monkeypatch):
+        import asset_workspace
+        import ui_bridge.text_mixin as text_mixin_mod
+
+        ws_root = tmp_path / "text-vinyl"
+        monkeypatch.setattr(asset_workspace, "TEXT_VINYL_WORKSPACE_ROOT", ws_root)
+        monkeypatch.setattr(text_mixin_mod, "TEXT_VINYL_WORKSPACE_ROOT", ws_root)
+
+        ctrl = LiquidGlassController()
+        done_event = threading.Event()
+        captured = {}
+
+        def fake_emit(name, payload):
+            if name == "text_json_done":
+                captured["payload"] = payload
+                done_event.set()
+
+        monkeypatch.setattr(ctrl, "_emit", fake_emit)
+        res = ctrl.text_generate_typed({"text": "A", "script": "universal", "cell_size": 4})
+        assert res["ok"] is True
+        assert done_event.wait(timeout=15.0)
+        assert captured["payload"]["ok"] is True
+        assert (tmp_path / "text-vinyl").exists()
+        assert len(ctrl.text_json_files) == 1
+
+    def test_export_candidate_validation_and_error_guards(self, isolated_prefs):
+        ctrl = LiquidGlassController()
+        assert ctrl._candidate_rejection({"valid_ptrs": 100, "sample_ok_count": 8}, 100, False) == ""
+        assert "valid_ptrs" in ctrl._candidate_rejection({"valid_ptrs": 10, "sample_ok_count": 8}, 100, False)
+        assert "circle_template_check" in ctrl._candidate_rejection(
+            {"valid_ptrs": 100, "sample_ok_count": 8, "shape_id_counts_all": {"102": 10}},
+            100,
+            True,
+        )
+
+        bad_count = ctrl.start_full_shape_export({"layer_count": "0"})
+        assert bad_count["ok"] is False
+        assert bad_count["missing_layer_count"] is True

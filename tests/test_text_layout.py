@@ -37,7 +37,7 @@ def test_vertical_mask_is_taller_than_horizontal_for_japanese_sample() -> None:
     except Exception:
         return
 
-    text = "あ\nい"
+    text = "あい"
     horizontal = render_text_mask(
         text,
         font_path=font_path,

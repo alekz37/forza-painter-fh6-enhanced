@@ -29,22 +29,10 @@
         <div id="nav-indicator" class="nav-indicator"></div>
         <button class="nav-tab active" data-tab="generate" data-i18n="generate_tab">Generate JSON</button>
         <button class="nav-tab" data-tab="import" data-i18n="import_tab">Import</button>
-        <button class="nav-tab" data-tab="region" title="Prototype placeholder">
-          <span data-i18n="region_paint_tab">Region Paint</span>
-          <span class="proto-dot"></span>
-        </button>
-        <button class="nav-tab" data-tab="text" title="Prototype placeholder">
-          <span data-i18n="text_tab">Text Vinyl</span>
-          <span class="proto-dot"></span>
-        </button>
-        <button class="nav-tab" data-tab="export" title="Prototype placeholder">
-          <span data-i18n="export_tab">Export</span>
-          <span class="proto-dot"></span>
-        </button>
-        <button class="nav-tab" data-tab="tutorial" title="Prototype placeholder">
-          <span data-i18n="tutorial_tab">Tutorial</span>
-          <span class="proto-dot"></span>
-        </button>
+        <button class="nav-tab" data-tab="region" data-i18n="region_paint_tab">Region Paint</button>
+        <button class="nav-tab" data-tab="text" data-i18n="text_tab">Text</button>
+        <button class="nav-tab" data-tab="export" data-i18n="export_tab">Export</button>
+        <button class="nav-tab" data-tab="tutorial" data-i18n="tutorial_tab">Tutorial</button>
       </nav>
 
       <!-- Top Right Status & Utility Pills -->
@@ -326,36 +314,414 @@
         </div>
       </section>
 
-      <!-- PROTOTYPE PLACEHOLDER TABS (Region Paint, Text Vinyl, Export, Tutorial) -->
+      <!-- TAB 3: REGION PAINT -->
       <section id="tab-region" class="tab-panel">
-        <div class="proto-stage">
-          <div class="glass-surface glass-card proto-card">
-            <span class="badge-pill accent">Liquid Glass Prototype</span>
-            <h2 style="margin: 4px 0 0; font-size: 18px;" data-i18n="region_paint_tab">Region Paint</h2>
-            <p class="hint-text" style="margin: 0;">Interactive Region Paint canvas & mask tools are scheduled for the next milestone. You can open the Classic UI anytime without losing your files.</p>
-            <button class="glass-btn glass-btn-primary open-legacy-btn" type="button">Open Classic UI (--legacy-ui)</button>
+        <div class="split-layout">
+          <div class="col-left">
+            <div class="col-scroll">
+              <!-- Step 1: Image & Profile -->
+              <div class="glass-surface glass-card">
+                <div class="card-header">
+                  <span class="card-title" data-i18n="region_step_image">Step 1 — Choose image &amp; profile</span>
+                  <button id="reg-pick-image-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="add_images">Add images</button>
+                </div>
+                <div id="reg-image-info" class="glass-recessed reg-image-badge muted-text" data-i18n="region_no_image">Please add an image first.</div>
+                <div class="field">
+                  <label for="reg-profile-select" data-i18n="quality">Quality profile</label>
+                  <select id="reg-profile-select" class="glass-select"></select>
+                </div>
+                <div id="reg-profile-desc" class="hint-text"></div>
+              </div>
+
+              <!-- Step 2: Layer Budget -->
+              <div class="glass-surface glass-card">
+                <div class="card-header">
+                  <span class="card-title" data-i18n="region_step_budget">Step 2 — Set layer budget</span>
+                  <span id="reg-remaining-pill" class="badge-pill mono">Remaining: —</span>
+                </div>
+                <div class="form-grid-3">
+                  <div class="field">
+                    <label for="reg-total-budget" data-i18n="region_total_layers">Total budget</label>
+                    <input id="reg-total-budget" class="glass-input mono" type="number" min="1" max="3000" value="2000" />
+                  </div>
+                  <div class="field">
+                    <label for="reg-first-layers" data-i18n="region_first_pass_layers">First-pass layers</label>
+                    <input id="reg-first-layers" class="glass-input mono" type="number" min="1" max="3000" value="1000" />
+                  </div>
+                  <div class="field">
+                    <label for="reg-region-layers" data-i18n="region_region_layers">Region layers</label>
+                    <input id="reg-region-layers" class="glass-input mono" type="number" min="1" max="3000" value="300" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Step 3: Selection Tools -->
+              <div class="glass-surface glass-card">
+                <div class="card-header">
+                  <span class="card-title" data-i18n="region_step_selection">Step 3 — Select region to refine</span>
+                  <label class="ios-switch">
+                    <input id="reg-exclude-toggle" type="checkbox" />
+                    <span class="ios-switch-track"><span class="ios-switch-thumb"></span></span>
+                    <span class="hint-text" data-i18n="region_exclude_mode">Exclude Mode</span>
+                  </label>
+                </div>
+                <div id="reg-tool-seg" class="segmented">
+                  <button class="segmented-btn active" type="button" data-tool="rect" data-i18n="region_tool_rect">Rectangle</button>
+                  <button class="segmented-btn" type="button" data-tool="ellipse" data-i18n="region_tool_ellipse">Ellipse</button>
+                  <button class="segmented-btn" type="button" data-tool="brush" data-i18n="region_tool_brush">Brush</button>
+                  <button class="segmented-btn" type="button" data-tool="polygon" data-i18n="region_tool_polygon">Polygon</button>
+                </div>
+                <div class="form-grid-2">
+                  <div class="field">
+                    <label for="reg-rotation-range"><span data-i18n="region_rotation">Rotation</span>: <span id="reg-rotation-val" class="mono">0°</span></label>
+                    <input id="reg-rotation-range" class="igp-layer-slider" type="range" min="-180" max="180" value="0" />
+                  </div>
+                  <div class="field">
+                    <label for="reg-brush-range"><span data-i18n="region_brush_size">Brush size</span>: <span id="reg-brush-val" class="mono">28 px</span></label>
+                    <input id="reg-brush-range" class="igp-layer-slider" type="range" min="4" max="140" value="28" />
+                  </div>
+                </div>
+                <div class="form-row" style="flex-wrap: wrap;">
+                  <button id="reg-toggle-selected-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="region_toggle_exclude">Toggle Include/Exclude</button>
+                  <button id="reg-clear-selected-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="region_tool_clear_selected">Clear Selected</button>
+                  <button id="reg-clear-all-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="region_tool_clear">Clear All</button>
+                </div>
+                <div class="muted-text">Draw directly on the canvas. Click a shape to select/move; double-click to finish a polygon.</div>
+              </div>
+
+              <!-- Step 4: Pass History & Results -->
+              <div class="glass-surface glass-card">
+                <div class="card-header">
+                  <span class="card-title" data-i18n="region_pass_history">Pass History</span>
+                  <div class="form-row">
+                    <button id="reg-restore-btn" class="glass-btn glass-btn-sm" type="button" disabled data-i18n="region_restore_checkpoint">Restore Checkpoint</button>
+                  </div>
+                </div>
+                <div id="reg-checkpoint-list" class="glass-recessed queue-list"></div>
+                <div class="form-row">
+                  <button id="reg-save-json-btn" class="glass-btn glass-btn-sm" type="button" disabled data-i18n="region_save_result_json">Save Result JSON</button>
+                  <button id="reg-open-folder-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="region_open_result_folder">Open Result Folder</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-surface sticky-dock">
+              <button id="reg-first-pass-btn" class="glass-btn glass-btn-primary" style="flex: 1;" type="button" data-i18n="region_start_first_pass">Start First Pass</button>
+              <button id="reg-paint-btn" class="glass-btn glass-btn-primary" style="flex: 1;" type="button" disabled data-i18n="region_paint_region">Paint Selected Region</button>
+              <button id="reg-stop-btn" class="glass-btn glass-btn-danger" type="button" disabled data-i18n="region_stop">Stop</button>
+            </div>
+          </div>
+
+          <div class="glass-surface preview-stage">
+            <div class="stage-header">
+              <div class="form-row">
+                <span class="card-title" data-i18n="preview">Preview</span>
+                <div id="reg-view-seg" class="segmented">
+                  <button class="segmented-btn active" type="button" data-view="original" data-i18n="region_original_label">Original</button>
+                  <button class="segmented-btn" type="button" data-view="preview" data-i18n="region_preview_tab">Preview</button>
+                  <button class="segmented-btn" type="button" data-view="heatmap" data-i18n="region_heatmap_tab">Heatmap</button>
+                </div>
+              </div>
+              <button id="reg-open-preview-btn" class="glass-btn glass-btn-sm glass-btn-primary" type="button" disabled data-i18n="open_ingame_preview">In-Game Preview</button>
+            </div>
+            <div id="reg-viewport" class="glass-recessed stage-viewport reg-viewport">
+              <canvas id="reg-canvas"></canvas>
+              <img id="reg-stage-img" alt="Region Preview" />
+              <div id="reg-stage-empty" class="stage-empty" data-i18n="region_no_image">Please add an image first.</div>
+            </div>
           </div>
         </div>
       </section>
 
+      <!-- TAB 4: TEXT VINYL -->
       <section id="tab-text" class="tab-panel">
-        <div class="proto-stage">
-          <div class="glass-surface glass-card proto-card">
-            <span class="badge-pill accent">Liquid Glass Prototype</span>
-            <h2 style="margin: 4px 0 0; font-size: 18px;" data-i18n="text_tab">Text Vinyl</h2>
-            <p class="hint-text" style="margin: 0;">Text Vinyl Studio (CJK/Universal fonts, tracing, color editor) is scheduled for the next milestone.</p>
-            <button class="glass-btn glass-btn-primary open-legacy-btn" type="button">Open Classic UI (--legacy-ui)</button>
+        <div class="split-layout">
+          <div class="col-left">
+            <div class="col-scroll">
+              <div id="txt-shape-notice" class="callout-banner" style="justify-content: space-between;">
+                <span id="txt-shape-notice-text" data-i18n="text_import_shape_notice"></span>
+                <button id="txt-dismiss-notice-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="text_dismiss_notice">Dismiss</button>
+              </div>
+
+              <!-- Card 1: Text / Trace Input & Font -->
+              <div class="glass-surface glass-card">
+                <div class="card-header">
+                  <div id="txt-mode-seg" class="segmented">
+                    <button class="segmented-btn active" type="button" data-mode="typed" data-i18n="text_section">Text</button>
+                    <button class="segmented-btn" type="button" data-mode="trace" data-i18n="text_reference_preview">Trace Image</button>
+                  </div>
+                  <button id="txt-show-notice-btn" class="glass-btn glass-btn-sm" type="button" style="display: none;" data-i18n="text_import_shape_notice_show">Import shapes note</button>
+                </div>
+
+                <!-- Typed Mode Panel -->
+                <div id="txt-typed-panel" class="txt-panel-group">
+                  <div id="txt-script-seg" class="segmented"></div>
+                  <div id="txt-script-hint" class="muted-text"></div>
+
+                  <div class="field">
+                    <textarea id="txt-input" class="glass-input txt-textarea" rows="3" placeholder="Enter vinyl text..."></textarea>
+                    <div class="form-row" style="justify-content: space-between; flex-wrap: wrap;">
+                      <div class="form-row">
+                        <button id="txt-char-lib-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="text_char_library_button">Character library</button>
+                        <button id="txt-benchmark-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="text_insert_benchmark">Random benchmark</button>
+                      </div>
+                      <button id="txt-clear-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="text_clear">Clear</button>
+                    </div>
+                  </div>
+
+                  <div id="txt-coverage-row" class="txt-coverage-row" style="display: none;">
+                    <span id="txt-coverage-text" class="hint-text"></span>
+                    <button id="txt-apply-rec-btn" class="glass-btn glass-btn-sm" type="button" style="display: none;" data-i18n="text_coverage_apply">Use recommended</button>
+                  </div>
+
+                  <div class="form-grid-2">
+                    <div class="field">
+                      <label for="txt-font-search" data-i18n="text_font_search">Search fonts</label>
+                      <input id="txt-font-search" class="glass-input" type="text" placeholder="Filter fonts..." />
+                    </div>
+                    <div class="field">
+                      <label for="txt-font-select" data-i18n="text_font">Font</label>
+                      <select id="txt-font-select" class="glass-select"></select>
+                    </div>
+                  </div>
+
+                  <div class="form-row" style="flex-wrap: wrap;">
+                    <button id="txt-browse-font-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="text_font_browse">Browse font file</button>
+                    <button id="txt-refresh-fonts-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="text_font_refresh">Load all fonts</button>
+                    <button id="txt-font-settings-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="text_font_browse_machine">Open font settings</button>
+                  </div>
+
+                  <div class="glass-recessed txt-font-preview-box">
+                    <img id="txt-font-preview-img" alt="Font Preview" />
+                    <span id="txt-font-preview-empty" class="muted-text" data-i18n="text_font_preview_empty">Type text and select a font to preview.</span>
+                  </div>
+                </div>
+
+                <!-- Trace Image Panel -->
+                <div id="txt-trace-panel" class="txt-panel-group" style="display: none;">
+                  <div class="form-row">
+                    <button id="txt-pick-ref-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="add_images">Add image</button>
+                    <span id="txt-ref-name" class="muted-text mono" style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></span>
+                  </div>
+                  <label class="ios-switch">
+                    <input id="txt-invert-toggle" type="checkbox" />
+                    <span class="ios-switch-track"><span class="ios-switch-thumb"></span></span>
+                    <span class="hint-text" data-i18n="text_invert">Invert dark/light</span>
+                  </label>
+                </div>
+              </div>
+
+              <!-- Card 2: Generation Options -->
+              <div class="glass-surface glass-card">
+                <div class="card-header">
+                  <span class="card-title" data-i18n="text_options">Generation options</span>
+                  <label class="ios-switch">
+                    <input id="txt-advanced-toggle" type="checkbox" />
+                    <span class="ios-switch-track"><span class="ios-switch-thumb"></span></span>
+                    <span class="hint-text" data-i18n="text_show_advanced">Show advanced options</span>
+                  </label>
+                </div>
+
+                <div class="form-grid-2">
+                  <div class="field">
+                    <label for="txt-preset-select" data-i18n="text_preset">Quality preset</label>
+                    <select id="txt-preset-select" class="glass-select"></select>
+                  </div>
+                  <div class="field">
+                    <label for="txt-font-size" data-i18n="text_font_size">Font size</label>
+                    <input id="txt-font-size" class="glass-input mono" type="number" min="24" max="360" value="120" />
+                  </div>
+                </div>
+
+                <div id="txt-advanced-body" class="collapsible-body">
+                  <div class="form-grid-2">
+                    <div class="field">
+                      <label for="txt-trace-method" data-i18n="text_trace_method">Trace method</label>
+                      <select id="txt-trace-method" class="glass-select"></select>
+                    </div>
+                    <div class="field">
+                      <label for="txt-shape-mode" data-i18n="text_shape_primitive">Shape primitive</label>
+                      <select id="txt-shape-mode" class="glass-select"></select>
+                    </div>
+                    <div class="field">
+                      <label for="txt-cell-size" data-i18n="text_cell_size">Trace cell size</label>
+                      <input id="txt-cell-size" class="glass-input mono" type="number" min="1" max="16" value="1" />
+                    </div>
+                    <div class="field">
+                      <label for="txt-max-layers" data-i18n="text_max_drawable_layers">Max layers</label>
+                      <input id="txt-max-layers" class="glass-input mono" type="number" min="1" max="2996" value="1800" />
+                    </div>
+                  </div>
+                  <div class="form-grid-2">
+                    <label class="ios-switch">
+                      <input id="txt-fit-budget" type="checkbox" />
+                      <span class="ios-switch-track"><span class="ios-switch-thumb"></span></span>
+                      <span class="hint-text" data-i18n="text_fit_layer_budget">Fit to layer budget</span>
+                    </label>
+                    <label class="ios-switch">
+                      <input id="txt-extra-shapes" type="checkbox" />
+                      <span class="ios-switch-track"><span class="ios-switch-thumb"></span></span>
+                      <span class="hint-text" data-i18n="text_extra_shapes">Extra shapes</span>
+                    </label>
+                    <label class="ios-switch">
+                      <input id="txt-boundary-masks" type="checkbox" />
+                      <span class="ios-switch-track"><span class="ios-switch-thumb"></span></span>
+                      <span class="hint-text" data-i18n="text_boundary_masks">Boundary masks (+4)</span>
+                    </label>
+                    <label class="ios-switch">
+                      <input id="txt-polish-masks" type="checkbox" />
+                      <span class="ios-switch-track"><span class="ios-switch-thumb"></span></span>
+                      <span class="hint-text" data-i18n="text_polish_masks">Polish overflow masks</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div id="txt-estimate-readout" class="glass-recessed txt-estimate-readout hint-text" data-i18n="text_layer_estimate_idle">Type text to estimate layer count.</div>
+              </div>
+
+              <!-- Card 3: Color -->
+              <div class="glass-surface glass-card">
+                <div class="card-header">
+                  <div class="form-row">
+                    <span id="txt-color-dot" class="txt-color-dot"></span>
+                    <span class="card-title" data-i18n="text_color">Color</span>
+                    <span id="txt-forza-readout" class="muted-text mono"></span>
+                  </div>
+                  <label class="ios-switch">
+                    <input id="txt-color-toggle" type="checkbox" />
+                    <span class="ios-switch-track"><span class="ios-switch-thumb"></span></span>
+                    <span class="hint-text" data-i18n="text_show_color">Show color options</span>
+                  </label>
+                </div>
+
+                <div id="txt-color-body" class="collapsible-body">
+                  <div class="form-row">
+                    <input id="txt-color-picker" class="igp-color-picker" type="color" value="#ffffff" />
+                    <input id="txt-color-hex" class="glass-input mono" type="text" value="#ffffff" style="max-width: 110px;" />
+                    <input id="txt-color-r" class="glass-input mono" type="number" min="0" max="255" value="255" title="R" />
+                    <input id="txt-color-g" class="glass-input mono" type="number" min="0" max="255" value="255" title="G" />
+                    <input id="txt-color-b" class="glass-input mono" type="number" min="0" max="255" value="255" title="B" />
+                    <input id="txt-color-a" class="glass-input mono" type="number" min="0" max="255" value="255" title="Alpha" />
+                  </div>
+                  <div class="form-row" style="justify-content: space-between; flex-wrap: wrap;">
+                    <div id="txt-saved-swatches" class="txt-swatches"></div>
+                    <button id="txt-save-color-btn" class="glass-btn glass-btn-sm" type="button">Save Swatch</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-surface sticky-dock">
+              <button id="txt-generate-btn" class="glass-btn glass-btn-primary glass-btn-lg" style="flex: 1;" type="button" data-i18n="text_generate_typed">Generate Text JSON</button>
+              <button id="txt-open-folder-btn" class="glass-btn glass-btn-icon" type="button" data-i18n-title="text_open_vinyl_folder" title="Open text folder">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="txt-right-col">
+            <div class="glass-surface preview-stage" style="flex: 1; min-height: 0;">
+              <div class="stage-header">
+                <div class="form-row">
+                  <span id="txt-preview-title" class="card-title" data-i18n="text_json_preview">Generated JSON preview</span>
+                  <span id="txt-preview-filename" class="badge-pill mono" style="display: none;"></span>
+                </div>
+                <button id="txt-open-preview-btn" class="glass-btn glass-btn-sm glass-btn-primary" type="button" disabled data-i18n="open_ingame_preview">In-Game Preview</button>
+              </div>
+              <div class="glass-recessed stage-viewport">
+                <img id="txt-preview-img" alt="Text Vinyl Preview" />
+                <div id="txt-preview-empty" class="stage-empty" data-i18n="preview_hint">Select an image or JSON to preview it here.</div>
+              </div>
+              <div id="txt-layer-stack" class="muted-text mono" style="display: none;"></div>
+            </div>
+
+            <div class="glass-surface glass-card" style="flex-shrink: 0;">
+              <div class="card-header">
+                <span class="card-title" data-i18n="text_outputs">Text designs</span>
+                <div class="form-row">
+                  <button id="txt-add-json-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="text_add_json">Add JSON</button>
+                  <button id="txt-send-import-btn" class="glass-btn glass-btn-sm glass-btn-primary" type="button" data-i18n="text_send_to_import">Continue to Import</button>
+                </div>
+              </div>
+              <div id="txt-json-list" class="glass-recessed queue-list"></div>
+            </div>
           </div>
         </div>
       </section>
 
+      <!-- TAB 5: EXPORT FH6 -->
       <section id="tab-export" class="tab-panel">
-        <div class="proto-stage">
-          <div class="glass-surface glass-card proto-card">
-            <span class="badge-pill accent">Liquid Glass Prototype</span>
-            <h2 style="margin: 4px 0 0; font-size: 18px;" data-i18n="export_tab">Export</h2>
-            <p class="hint-text" style="margin: 0;">Full-Shape Export is scheduled for the next milestone. Use Classic UI when exporting directly from FH6.</p>
-            <button class="glass-btn glass-btn-primary open-legacy-btn" type="button">Open Classic UI (--legacy-ui)</button>
+        <div class="split-layout">
+          <div class="col-left">
+            <div class="col-scroll">
+              <div class="callout-banner">
+                <span data-i18n="full_shape_intro"></span>
+              </div>
+
+              <!-- Session -->
+              <div class="glass-surface glass-card">
+                <div class="card-header">
+                  <span class="card-title" data-i18n="full_shape_session_title">Game Session</span>
+                  <button id="exp-refresh-proc-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="refresh">Refresh</button>
+                </div>
+                <div class="hint-text" data-i18n="full_shape_session_hint"></div>
+                <div class="form-grid-2">
+                  <div class="field">
+                    <label for="exp-pid-input" data-i18n="pid">PID</label>
+                    <input id="exp-pid-input" class="glass-input mono" type="text" />
+                  </div>
+                  <div class="field">
+                    <label for="exp-layer-count" data-i18n="layer_count">Template layer count</label>
+                    <input id="exp-layer-count" class="glass-input mono" style="font-size: 15px; font-weight: 600;" type="number" min="1" placeholder="e.g. 3000" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Export Actions -->
+              <div class="glass-surface glass-card">
+                <div class="card-header">
+                  <span class="card-title" data-i18n="full_shape_export_title">Export Full-Shape JSON</span>
+                </div>
+                <div class="hint-text" data-i18n="full_shape_export_hint"></div>
+                <div id="exp-result-badge" class="glass-recessed reg-image-badge mono" style="display: none;"></div>
+                <div class="form-row" style="flex-wrap: wrap;">
+                  <button id="exp-open-folder-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="full_shape_open_folder">Open Export Folder</button>
+                  <button id="exp-report-btn" class="glass-btn glass-btn-sm" type="button" data-i18n="export_full_shape_report">Export Full-Shape Report</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-surface sticky-dock">
+              <button id="exp-start-btn" class="glass-btn glass-btn-primary glass-btn-lg" style="flex: 1;" type="button" data-i18n="full_shape_export_button">Export Full-Shape JSON</button>
+            </div>
+          </div>
+
+          <div class="txt-right-col">
+            <div class="glass-surface glass-card" style="flex-shrink: 0; max-height: 44%;">
+              <div class="card-header">
+                <span class="card-title" data-i18n="full_shape_notes_title">Current Model &amp; Warnings</span>
+              </div>
+              <pre id="exp-notes" class="glass-recessed log-output" style="font-family: var(--font-sans);"></pre>
+            </div>
+
+            <div class="glass-surface preview-stage" style="flex: 1; min-height: 0;">
+              <div class="stage-header">
+                <div class="form-row">
+                  <span class="card-title" data-i18n="preview">Preview</span>
+                  <span id="exp-preview-filename" class="badge-pill mono" style="display: none;"></span>
+                </div>
+                <div class="form-row">
+                  <button id="exp-send-import-btn" class="glass-btn glass-btn-sm" type="button" disabled data-i18n="text_send_to_import">Continue to Import</button>
+                  <button id="exp-open-preview-btn" class="glass-btn glass-btn-sm glass-btn-primary" type="button" disabled data-i18n="open_ingame_preview">In-Game Preview</button>
+                </div>
+              </div>
+              <div class="glass-recessed stage-viewport">
+                <img id="exp-preview-img" alt="Exported JSON Preview" />
+                <div id="exp-preview-empty" class="stage-empty" data-i18n="preview_hint">Select an image or JSON to preview it here.</div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -493,6 +859,24 @@
         <button id="update-later-btn" class="glass-btn" type="button" data-i18n="update_later">Later</button>
         <button id="update-open-btn" class="glass-btn glass-btn-primary" type="button" data-i18n="update_open_page">Open release page</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Character Library Modal -->
+  <div id="char-library-modal" class="modal-backdrop">
+    <div class="glass-modal char-lib-modal">
+      <div class="card-header">
+        <span class="card-title" style="font-size: 15px;" data-i18n="text_char_library_title">Character Library</span>
+        <button id="char-lib-close-btn" class="glass-btn glass-btn-sm" type="button">✕</button>
+      </div>
+      <div id="char-lib-tabs" class="segmented" style="flex-wrap: wrap;"></div>
+      <div class="form-row">
+        <input id="char-lib-search" class="glass-input" type="text" placeholder="Search character..." style="flex: 1;" />
+        <button id="char-lib-prev-btn" class="glass-btn glass-btn-sm" type="button">◀</button>
+        <span id="char-lib-page" class="mono muted-text">1 / 1</span>
+        <button id="char-lib-next-btn" class="glass-btn glass-btn-sm" type="button">▶</button>
+      </div>
+      <div id="char-lib-grid" class="glass-recessed char-lib-grid"></div>
     </div>
   </div>
 

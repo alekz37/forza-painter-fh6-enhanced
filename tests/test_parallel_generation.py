@@ -1,38 +1,42 @@
 """Orchestration tests for parallel image generation.
 
-These drive ``App._run_parallel_generations`` against a stub that stands in for
-the app, so the job pool can be tested without Tk or a real generator.
+These drive ``LiquidGlassController._run_parallel_generations`` against a stub
+that stands in for the controller, so the job pool can be tested without a
+window or a real generator.
 """
 
 from __future__ import annotations
 
-import queue
 import threading
 from pathlib import Path
 
-import pytest
-
-pytest.importorskip("tkinter")
-
-from app import App
+from ui_bridge.controller import LiquidGlassController
 
 
-class FakeApp:
+class FakeController:
     """Only the attributes ``_run_parallel_generations`` actually touches."""
 
     def __init__(self, behaviour):
         self.shutdown_event = threading.Event()
-        self.queue = queue.Queue()
         self.lang = "en"
         self.behaviour = behaviour
         self.details = []
         self.started = []
+        self.logs = []
+        self.emitted = []
         self._lock = threading.Lock()
 
-    # --- stand-ins for the real methods -------------------------------
     def _record_detail(self, message):
         with self._lock:
             self.details.append(message)
+
+    def _log_line(self, message):
+        with self._lock:
+            self.logs.append(message)
+
+    def _emit(self, event_name, payload):
+        with self._lock:
+            self.emitted.append((event_name, payload))
 
     def _run_one_generation(self, image_path, setting, generator_env, prefix="", track_eta=True):
         with self._lock:
@@ -42,24 +46,22 @@ class FakeApp:
             raise action
         return action
 
-    # --- helpers ------------------------------------------------------
     def messages(self, kind):
-        collected = []
-        while True:
-            try:
-                item_kind, payload = self.queue.get_nowait()
-            except queue.Empty:
-                return collected
-            if item_kind == kind:
-                collected.append(payload)
+        if kind == "log":
+            return list(self.logs)
+        if kind == "progress":
+            return [payload["text"] for name, payload in self.emitted if name == "progress"]
+        return [payload for name, payload in self.emitted if name == kind]
 
 
 def run(behaviour, jobs=3, shutdown=False):
     images = [Path(name) for name in behaviour]
-    fake = FakeApp(behaviour)
+    fake = FakeController(behaviour)
     if shutdown:
         fake.shutdown_event.set()
-    outcome = App._run_parallel_generations(fake, images, {"path": Path("s.ini")}, {}, jobs)
+    outcome = LiquidGlassController._run_parallel_generations(
+        fake, images, {"path": Path("s.ini")}, {}, jobs
+    )
     return outcome, fake
 
 
@@ -89,13 +91,7 @@ class TestOutcomeAggregation:
 
 
 class TestWorkerExceptions:
-    """A job thread must never let an exception escape.
-
-    Regression test: an exception raised outside the subprocess polling block
-    (image preprocessing, Popen, output handling) used to kill the runner
-    thread without recording an outcome, and the run then reported success for
-    an image that was never generated.
-    """
+    """A job thread must never let an exception escape."""
 
     def test_exception_fails_the_run_instead_of_reporting_done(self):
         outcome, _ = run({"a.png": "done", "b.png": OSError("disk on fire"), "c.png": "done"})
@@ -108,8 +104,10 @@ class TestWorkerExceptions:
 
     def test_exception_reaches_the_detailed_log(self):
         _, fake = run({"a.png": ValueError("bad settings")})
-        assert any("GENERATION EXCEPTION" in detail and "bad settings" in detail
-                   for detail in fake.details), fake.details
+        assert any(
+            "GENERATION EXCEPTION" in detail and "bad settings" in detail
+            for detail in fake.details
+        ), fake.details
 
     def test_every_image_still_reports_progress(self):
         behaviour = {"a.png": "done", "b.png": OSError("nope"), "c.png": "done"}
@@ -131,9 +129,6 @@ class TestWorkerExceptions:
 
 class TestIncompleteResults:
     def test_missing_outcome_never_reports_done(self):
-        # A BaseException is deliberately outside the `except Exception` guard,
-        # so the runner dies without leaving an outcome. The backstop has to
-        # catch the short result set rather than reporting success.
         outcome, fake = run({"a.png": "done", "b.png": KeyboardInterrupt(), "c.png": "done"})
         assert outcome == "failed"
         assert any("2 of 3" in line for line in fake.messages("log"))

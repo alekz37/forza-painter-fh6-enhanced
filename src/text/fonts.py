@@ -641,7 +641,12 @@ def find_font_for_text(
         ranked = sorted(fonts, key=lambda item: (-_score_font_for_text(item, text), item.display_name.lower()))
         return ranked[0].path
 
-    return find_cjk_font()
+    if fonts:
+        return fonts[0].path
+    for fallback in _LEGACY_FALLBACKS:
+        if fallback.exists():
+            return fallback.resolve()
+    raise FileNotFoundError("No suitable system font found.")
 
 
 def find_cjk_font(preferred: Path | None = None) -> Path:

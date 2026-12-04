@@ -76,6 +76,9 @@ from ui_preferences import (
     save_ui_preferences,
 )
 from utils import drop_duplicate_image_names, is_duplicate_image_name
+from ui_bridge.export_mixin import ExportMixin
+from ui_bridge.region_mixin import RegionPaintMixin
+from ui_bridge.text_mixin import TextVinylMixin
 from version import APP_DISPLAY_NAME, __version__, app_title
 
 
@@ -125,8 +128,8 @@ def _serialize_device(device) -> dict[str, Any]:
     }
 
 
-class LiquidGlassController:
-    """JS-API controller powering the Liquid Glass prototype UI."""
+class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
+    """JS-API controller powering the Liquid Glass desktop UI."""
 
     def __init__(self, initial_images: list[str] | None = None) -> None:
         app_mod = _app_helpers()
@@ -201,6 +204,10 @@ class LiquidGlassController:
 
         self.update_state: dict[str, Any] = {"status": "checking"}
         self.update_check_started = False
+
+        self._init_region_state()
+        self._init_text_state()
+        self._init_export_state()
 
         for image_path in list(self.images):
             self._load_existing_output_json_for_image(image_path, emit_log=False)
@@ -458,19 +465,6 @@ class LiquidGlassController:
             webbrowser.open(target)
             return {"ok": True}
         return {"ok": False}
-
-    def launch_legacy_ui(self) -> dict[str, Any]:
-        try:
-            if getattr(sys, "frozen", False):
-                cmd = [sys.executable, "--legacy-ui"]
-            else:
-                cmd = [sys.executable, str(ROOT / "src" / "app.py"), "--legacy-ui"]
-            subprocess.Popen(cmd, cwd=ROOT)
-            self._log_line("Launched Classic UI (--legacy-ui).")
-            return {"ok": True}
-        except Exception as exc:
-            self._log_line(f"Failed to launch Classic UI: {exc}")
-            return {"ok": False, "error": str(exc)}
 
     def _gpu_selection_message(self, device) -> str:
         if device is None:
@@ -945,6 +939,9 @@ class LiquidGlassController:
     def shutdown(self) -> None:
         self.closed = True
         self.shutdown_event.set()
+        self.region_stop_event.set()
+        if self.region_proc is not None:
+            self._terminate_process(self.region_proc)
         self._terminate_active_processes()
 
     # ------------------------------------------------------------------
@@ -1656,39 +1653,16 @@ class LiquidGlassController:
 
     def _full_shape_import_worker(self, pid: int, template_count: int, shape_count: int, json_path: Path) -> None:
         app_mod = _app_helpers()
-        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "-", json_path.stem).strip("-") or "run"
-        run_dir = FULL_SHAPE_ROOT / f"import-{safe_name}-{timestamp}"
-        run_dir.mkdir(parents=True, exist_ok=True)
+        run_dir = self._full_shape_run_dir("import", json_path.stem)
+        self.full_shape_last_run_dir = run_dir
         backup_path = run_dir / "import-backup.json"
         import_report = run_dir / "import-report.json"
 
         try:
             self._log_line(f"{tr(self.lang, 'full_shape_importing')} shapes={shape_count}, template={template_count}")
-            probe_cmd = [
-                *app_mod.helper_command("fh6_typecode_probe"),
-                "--pid",
-                str(pid),
-                "--count",
-                str(template_count),
-                "--max-seconds",
-                "120",
-                "--report-layers",
-                "40",
-                "--out-dir",
-                run_dir,
-            ]
-            self._log_line(tr(self.lang, "full_shape_probe_wait"))
-            if self._run_helper_subprocess(probe_cmd, timeout=180) != 0:
-                raise RuntimeError("full-shape probe did not complete")
-            probe_files = sorted(run_dir.glob(f"fh6-group{template_count}-probe-*.json"), key=lambda p: p.stat().st_mtime)
-            if not probe_files:
-                raise RuntimeError("full-shape probe report was not created")
-            probe = json.loads(probe_files[-1].read_text(encoding="utf-8"))
-            candidates = probe.get("candidates") or []
-            table = next((c.get("table") for c in candidates if c.get("group") and c.get("table")), None)
-            if not table:
-                raise RuntimeError("no matching loaded FH6 group was found")
+            _group, table, _probe_report = self._locate_full_shape_group(
+                pid, template_count, run_dir, "import-template"
+            )
 
             import_cmd = [
                 *app_mod.helper_command("fh6_typecode_import"),
@@ -1716,6 +1690,8 @@ class LiquidGlassController:
             if imported <= 0 or int(report.get("failure_count") or 0) > 0:
                 raise RuntimeError(f"Full-shape import failed: imported={imported}")
             self._log_line(tr(self.lang, "full_shape_import_done").format(count=imported))
+            if app_mod.is_text_vinyl_typecode_json(json_path):
+                self._log_line(tr(self.lang, "text_import_reload_reminder"))
             self._emit("status", {"state": "done", "label": tr(self.lang, "done")})
         except Exception as exc:
             self._log_line(f"{tr(self.lang, 'full_shape_failed')}: {exc}")

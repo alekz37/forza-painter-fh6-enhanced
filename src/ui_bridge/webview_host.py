@@ -53,6 +53,8 @@ def _attach_drag_drop(window: Any, controller: LiquidGlassController) -> None:
             if jsons:
                 res = controller.add_json_paths(jsons)
                 controller._emit("json_files_updated", res)
+            if images or jsons:
+                controller._emit("files_dropped", {"images": images, "jsons": jsons})
 
         window.dom.document.events.drop += DOMEventHandler(_on_drop, prevent_default=True, stop_propagation=True)
     except Exception:

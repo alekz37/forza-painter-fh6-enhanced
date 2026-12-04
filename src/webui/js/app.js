@@ -2,6 +2,9 @@ import { callApi, onEvent } from "./bridge.js";
 import { InGamePreviewModal } from "./ingame_preview.js";
 import { GenerateTab } from "./tabs/generate.js";
 import { ImportTab } from "./tabs/import_fh6.js";
+import { RegionTab } from "./tabs/region.js";
+import { TextTab } from "./tabs/text.js";
+import { ExportTab } from "./tabs/export_fh6.js";
 
 class LiquidGlassApp {
   constructor() {
@@ -10,6 +13,9 @@ class LiquidGlassApp {
     this.logsOpen = false;
     this.generateTab = null;
     this.importTab = null;
+    this.regionTab = null;
+    this.textTab = null;
+    this.exportTab = null;
     this.ingamePreview = null;
 
     this.els = {
@@ -64,6 +70,9 @@ class LiquidGlassApp {
     this.ingamePreview = new InGamePreviewModal(this);
     this.generateTab = new GenerateTab(this);
     this.importTab = new ImportTab(this);
+    this.regionTab = new RegionTab(this);
+    this.textTab = new TextTab(this);
+    this.exportTab = new ExportTab(this);
 
     this.els.appTitle.textContent = this.state.display_name || "Forza Painter FH6";
     this.els.versionBadge.textContent = `v${this.state.version}`;
@@ -77,6 +86,9 @@ class LiquidGlassApp {
 
     this.generateTab.render();
     this.importTab.render();
+    this.regionTab.render();
+    this.exportTab.render();
+    this.textTab.init().catch((err) => console.error("TextTab init error:", err));
 
     this._bindShellEvents();
     this._bindPushEvents();
@@ -224,6 +236,9 @@ class LiquidGlassApp {
       if (this.importTab) {
         this.importTab.syncProcess(this.state.selected_game, this.state.selected_pid);
       }
+      if (this.exportTab) {
+        this.exportTab.syncProcess(this.state.selected_pid);
+      }
     });
 
     els.ecoToggleBtn.addEventListener("click", async () => {
@@ -239,6 +254,9 @@ class LiquidGlassApp {
       this.applyTranslations();
       this.generateTab.renderEngines();
       this.generateTab.renderGpuOptions();
+      if (this.regionTab) this.regionTab.applyRegionState(this.regionTab.regionState || {});
+      if (this.textTab) this.textTab.render();
+      if (this.exportTab) this.exportTab.renderNotes();
     });
 
     els.toggleLogsBtn.addEventListener("click", () => this.toggleLogs());
@@ -254,9 +272,6 @@ class LiquidGlassApp {
     });
 
     els.openMarketBtn.addEventListener("click", () => callApi("open_url", this.state.market_url));
-    document.querySelectorAll(".open-legacy-btn").forEach((btn) => {
-      btn.addEventListener("click", () => callApi("launch_legacy_ui"));
-    });
   }
 
   _bindPushEvents() {
@@ -287,6 +302,9 @@ class LiquidGlassApp {
       this.renderProcesses();
       if (this.importTab) {
         this.importTab.syncProcess(this.state.selected_game, this.state.selected_pid);
+      }
+      if (this.exportTab) {
+        this.exportTab.syncProcess(this.state.selected_pid);
       }
     });
 

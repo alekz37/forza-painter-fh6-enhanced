@@ -1,58 +1,56 @@
 """Generate-page selection behaviour: only the run's final JSON is auto-imported.
 
-These tests bind the real ``App`` selection methods to a stub, so the whole
-success/failure/stopped flow runs without Tk or a real generator. Output and
-image directories are redirected into the pytest tmp dir; the repository's
-own ``out/`` is never touched.
+These tests bind the real ``LiquidGlassController`` selection methods to a stub,
+so the whole success/failure/stopped flow runs without a window or a real
+generator. Output and image directories are redirected into the pytest tmp dir;
+the repository's own ``out/`` is never touched.
 """
 
 from __future__ import annotations
 
 import io
 import threading
-import types
 from pathlib import Path
 
-import pytest
-
-pytest.importorskip("tkinter")
-
-import app as app_module
 from generator_backend import (
     final_output_json as real_final_output_json,
     generator_output_base as real_generator_output_base,
     prepare_generation_copies,
 )
 from i18n import tr
+import ui_bridge.controller as controller_mod
+from ui_bridge.controller import LiquidGlassController
 
 
-class SelectionApp:
+class SelectionController:
     """Only the attributes the bound selection methods actually touch."""
 
-    _add_json_paths = app_module.App._add_json_paths
-    _load_existing_output_json_for_image = app_module.App._load_existing_output_json_for_image
-    _queue_final_generation_output = app_module.App._queue_final_generation_output
-    _run_one_generation = app_module.App._run_one_generation
-    use_generated_outputs = app_module.App.use_generated_outputs
+    _add_json_paths = LiquidGlassController._add_json_paths
+    _load_existing_output_json_for_image = LiquidGlassController._load_existing_output_json_for_image
+    _run_one_generation = LiquidGlassController._run_one_generation
+    use_generated_outputs = LiquidGlassController.use_generated_outputs
 
     def __init__(self):
         self.outputs = []
         self.json_files = []
         self.lang = "en"
+        self.selected_engine_key = "turbo"
         self.outputs_lock = threading.Lock()
         self.shutdown_event = threading.Event()
-        self.queued = []
-        self.queue = types.SimpleNamespace(put=self.queued.append)
         self.logs = []
+        self.emitted = []
 
-    def log_line(self, message):
+    def _log_line(self, message):
         self.logs.append(message)
 
-    def _render_lists(self):
+    def _emit(self, event_name, payload):
+        self.emitted.append((event_name, payload))
+
+    def _emit_preview(self, kind, path, force_refresh=False):
         pass
 
     def log_messages(self):
-        return [payload for kind, payload in self.queued if kind == "log"]
+        return list(self.logs)
 
 
 class FakeProc:
@@ -90,23 +88,32 @@ def _make_image(tmp_path, name="mabynotimage.png"):
 def _patch_out_dir(monkeypatch, tmp_path):
     out_dir = tmp_path / "out"
     monkeypatch.setattr(
-        app_module, "final_output_json", lambda image: real_final_output_json(image, out_dir)
+        controller_mod, "final_output_json", lambda image: real_final_output_json(image, out_dir)
     )
     monkeypatch.setattr(
-        app_module, "generator_output_base", lambda image: real_generator_output_base(image, out_dir)
+        controller_mod, "generator_output_base", lambda image: real_generator_output_base(image, out_dir)
     )
     return out_dir
 
 
-def run_generation(stub, tmp_path, monkeypatch, source, returncode=0, write_final=None, seed_final=None, stopping=False):
+def run_generation(
+    stub,
+    tmp_path,
+    monkeypatch,
+    source,
+    returncode=0,
+    write_final=None,
+    seed_final=None,
+    stopping=False,
+):
     out_dir = _patch_out_dir(monkeypatch, tmp_path)
     final = out_dir / "mabynotimage" / "png" / "mabynotimage.json"
     if seed_final is not None:
         final.parent.mkdir(parents=True, exist_ok=True)
         final.write_text(seed_final, encoding="utf-8")
 
-    monkeypatch.setattr(app_module, "preprocess_input_image", lambda image, setting: image)
-    monkeypatch.setattr(app_module, "generated_preview_files", lambda image: [])
+    monkeypatch.setattr(controller_mod, "preprocess_input_image", lambda image, setting: image)
+    monkeypatch.setattr(controller_mod, "generated_preview_files", lambda image: [])
 
     def fake_command(image, setting, **kwargs):
         if write_final is not None:
@@ -114,7 +121,7 @@ def run_generation(stub, tmp_path, monkeypatch, source, returncode=0, write_fina
             final.write_text(write_final, encoding="utf-8")
         return ["generator", str(image)]
 
-    monkeypatch.setattr(app_module, "build_generator_command", fake_command)
+    monkeypatch.setattr(controller_mod, "build_generator_command", fake_command)
 
     if stopping:
         proc = StoppingProc(stub.shutdown_event)
@@ -126,10 +133,8 @@ def run_generation(stub, tmp_path, monkeypatch, source, returncode=0, write_fina
     stub._unregister_process = lambda proc: None
     stub._terminate_process = lambda proc: None
     stub._record_detail = lambda message: None
-    stub._format_command = lambda cmd: " ".join(str(part) for part in cmd)
-    stub.friendly_generator_line = lambda line: line
-    stub.queue_generator_message = lambda friendly, last, prefix="", track_eta=True: None
-    stub._generator_exit_message = lambda code: f"generator exit {code}"
+    stub._friendly_generator_line = lambda line: line
+    stub._emit_generator_message = lambda friendly, last, prefix="", track_eta=True: None
     stub._prepare_generation_paths = lambda image_path: Path(image_path)
 
     outcome = stub._run_one_generation(source, {"path": tmp_path / "profile.ini"}, {})
@@ -139,7 +144,7 @@ def run_generation(stub, tmp_path, monkeypatch, source, returncode=0, write_fina
 class TestGenerationSuccessSelection:
     def test_success_queues_the_new_final_json(self, tmp_path, monkeypatch):
         source = _make_image(tmp_path)
-        stub = SelectionApp()
+        stub = SelectionController()
 
         outcome, final = run_generation(stub, tmp_path, monkeypatch, source, write_final="{}")
 
@@ -150,7 +155,7 @@ class TestGenerationSuccessSelection:
 
     def test_success_overwriting_an_existing_final_still_selects_it(self, tmp_path, monkeypatch):
         source = _make_image(tmp_path)
-        stub = SelectionApp()
+        stub = SelectionController()
 
         outcome, final = run_generation(
             stub,
@@ -166,7 +171,7 @@ class TestGenerationSuccessSelection:
 
     def test_untouched_leftover_final_is_not_reported_as_output(self, tmp_path, monkeypatch):
         source = _make_image(tmp_path)
-        stub = SelectionApp()
+        stub = SelectionController()
 
         outcome, final = run_generation(
             stub, tmp_path, monkeypatch, source, seed_final='{"layers": 100}'
@@ -178,7 +183,7 @@ class TestGenerationSuccessSelection:
 
     def test_failed_run_does_not_import_anything(self, tmp_path, monkeypatch):
         source = _make_image(tmp_path)
-        stub = SelectionApp()
+        stub = SelectionController()
 
         outcome, _final = run_generation(
             stub, tmp_path, monkeypatch, source, returncode=1, write_final='{"layers": 5}'
@@ -190,7 +195,7 @@ class TestGenerationSuccessSelection:
 
     def test_stopped_run_does_not_import_anything(self, tmp_path, monkeypatch):
         source = _make_image(tmp_path)
-        stub = SelectionApp()
+        stub = SelectionController()
 
         outcome, _final = run_generation(
             stub, tmp_path, monkeypatch, source, stopping=True, write_final='{"layers": 5}'
@@ -208,7 +213,7 @@ class TestImportListSelection:
         _backup, folder = prepare_generation_copies(source, tmp_path / "image", out_dir)
         (folder / "mabynotimage.json").write_text("{}", encoding="utf-8")
         (folder / "mabynotimage.500.json").write_text("{}", encoding="utf-8")
-        stub = SelectionApp()
+        stub = SelectionController()
 
         added = stub._load_existing_output_json_for_image(source)
 
@@ -222,7 +227,7 @@ class TestImportListSelection:
         source = _make_image(tmp_path)
         _backup, folder = prepare_generation_copies(source, tmp_path / "image", out_dir)
         (folder / "mabynotimage.500.json").write_text("{}", encoding="utf-8")
-        stub = SelectionApp()
+        stub = SelectionController()
 
         assert stub._load_existing_output_json_for_image(source) == 0
         assert stub.json_files == []
@@ -234,7 +239,7 @@ class TestImportListSelection:
         checkpoint = tmp_path / "manual" / "mabynotimage.500.json"
         checkpoint.parent.mkdir(parents=True)
         checkpoint.write_text("{}", encoding="utf-8")
-        stub = SelectionApp()
+        stub = SelectionController()
         stub.outputs = [final]
         stub.json_files = [checkpoint]
 
@@ -246,7 +251,7 @@ class TestImportListSelection:
         checkpoint = tmp_path / "manual" / "mabynotimage.500.json"
         checkpoint.parent.mkdir(parents=True)
         checkpoint.write_text("{}", encoding="utf-8")
-        stub = SelectionApp()
+        stub = SelectionController()
 
         assert stub._add_json_paths([checkpoint]) == 1
         assert stub.json_files == [checkpoint]
