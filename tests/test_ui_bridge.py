@@ -89,6 +89,7 @@ class TestLiquidGlassController:
             '{"shapes":['
             '{"type":1,"data":[0,0,200,100],"color":[0,0,0,0],"score":0},'
             '{"type":1,"data":[50,40,20,10],"color":[255,10,20,255],"score":1},'
+            '{"type":2,"data":[80,30,40,16,30],"color":[100,255,80,220],"score":1.5},'
             '{"type":16,"data":[100,50,30,15,45],"color":[10,200,255,128],"score":2},'
             '{"type":1,"data":[10,10,10,10],"color":[0,0,0,0],"score":3}'
             ']}',
@@ -102,9 +103,10 @@ class TestLiquidGlassController:
         assert res["width"] == 200
         assert res["height"] == 100
         assert res["background"] == [0, 0, 0, 0]
-        assert res["layer_count"] == 2
+        assert res["layer_count"] == 3
         assert res["shapes"][0] == [1, 255, 10, 20, 255, 50.0, 40.0, 20.0, 10.0]
-        assert res["shapes"][1] == [16, 10, 200, 255, 128, 100.0, 50.0, 30.0, 15.0, 45.0]
+        assert res["shapes"][1] == [2, 100, 255, 80, 220, 80.0, 30.0, 40.0, 16.0, 30.0]
+        assert res["shapes"][2] == [16, 10, 200, 255, 128, 100.0, 50.0, 30.0, 15.0, 45.0]
 
     def test_get_ingame_preview_data_image_rgba(self, isolated_prefs, tmp_path):
         img = tmp_path / "logo.png"

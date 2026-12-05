@@ -126,9 +126,9 @@
     "semantic_hash": ""
   },
   "src/i18n.py": {
-    "mtime": 1796419198.7783282,
-    "seen": 1796419284.7165806,
-    "ast_hash": "69291bd4cbc0156e128e0794212ccfa2",
+    "mtime": 1796460983.075313,
+    "seen": 1796461186.1333194,
+    "ast_hash": "680a60b0eb8df593b33938f396993361",
     "semantic_hash": ""
   },
   "src/internal_classes.py": {
@@ -9246,9 +9246,9 @@
     "semantic_hash": ""
   },
   "tests/test_ui_bridge.py": {
-    "mtime": 1796422955.605832,
-    "seen": 1796423408.1519215,
-    "ast_hash": "ae78e4b474c11bd98472f9badc47bbba",
+    "mtime": 1796460983.076309,
+    "seen": 1796461186.1509597,
+    "ast_hash": "f2106d9e054d4ce97ec18302be67697d",
     "semantic_hash": ""
   },
   "specs/003-liquid-glass-ui/plan.md": {
@@ -9270,9 +9270,9 @@
     "semantic_hash": ""
   },
   "src/webui/index.html": {
-    "mtime": 1796460121.9804313,
-    "seen": 1796460372.751084,
-    "ast_hash": "34863aadb7571542acb0c5c08ad55a16",
+    "mtime": 1796460983.0743036,
+    "seen": 1796461186.1579764,
+    "ast_hash": "501ccbd520b3b17e77ac761a3b484c45",
     "semantic_hash": ""
   },
   "tests/test_turbo_transparency.py": {
