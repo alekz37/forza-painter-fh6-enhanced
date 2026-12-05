@@ -74,7 +74,7 @@ def mask_from_canvas_shapes(
         if cv2_mod is not None and np_mod is not None and has_rotated:
             cv2_mask_ex = np_mod.zeros((height, width), dtype=np_mod.uint8)
         for shape in exclude_shapes:
-            _draw_shape_on_mask(shape, scale, draw, cv2_mod, cv2_mask_ex, fill=0)
+            _draw_shape_on_mask(shape, scale, draw, cv2_mod, cv2_mask_ex, fill=0, cv2_fill=255)
         if cv2_mask_ex is not None:
             mask_np = np_mod.array(mask)
             mask_np[cv2_mask_ex > 0] = 0
@@ -90,8 +90,10 @@ def _draw_shape_on_mask(
     cv2_mod,
     cv2_mask,
     fill: int = 255,
+    cv2_fill: int | None = None,
 ) -> None:
     """Draw a single shape onto a PIL mask and optional OpenCV mask."""
+    cv2_val = fill if cv2_fill is None else cv2_fill
     tool = shape.get("tool", "")
     coords = shape.get("coords", [])
     rotation = shape.get("rotation", 0)
@@ -116,7 +118,7 @@ def _draw_shape_on_mask(
             hh = abs(y2 - y1) / 2.0
             rect = ((cx, cy), (hw * 2, hh * 2), rotation)
             box = cv2_mod.boxPoints(rect).astype(np_mod.int32)
-            cv2_mod.fillPoly(cv2_mask, [box], fill)
+            cv2_mod.fillPoly(cv2_mask, [box], cv2_val)
         else:
             draw.rectangle([x1, y1, x2, y2], fill=fill)
 
@@ -130,7 +132,7 @@ def _draw_shape_on_mask(
             cv2_mod.ellipse(cv2_mask,
                             (int(round(cx)), int(round(cy))),
                             (int(round(hw)), int(round(hh))),
-                            rotation, 0.0, 360.0, fill, thickness=-1)
+                            rotation, 0.0, 360.0, cv2_val, thickness=-1)
         else:
             draw.ellipse([x1, y1, x2, y2], fill=fill)
 

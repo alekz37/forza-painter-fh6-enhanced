@@ -25,7 +25,8 @@ __kernel void generate_and_eval_candidates(
     __global GpuShape *candidates_out,
     __global const float *trans_dist,
     int shape_mode,
-    float rect_prob
+    float rect_prob,
+    __global const float *pixel_weight
 ) {
     int g = get_group_id(0);
     int lid = get_local_id(0);
@@ -181,14 +182,15 @@ __kernel void generate_and_eval_candidates(
         if (inside_fh6_shape(stype, px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
             uchar4 trgba = target_rgba[idx];
             if (trgba.w >= 128) {
-                s_tr += (float)trgba.x;
-                s_tg += (float)trgba.y;
-                s_tb += (float)trgba.z;
-                s_cr += canvas_rgb[idx * 3 + 0];
-                s_cg += canvas_rgb[idx * 3 + 1];
-                s_cb += canvas_rgb[idx * 3 + 2];
-                s_e0 += perceptual_energy(canvas_lab[idx], target_lab[idx]);
-                s_cnt += 1.0f;
+                float w = pixel_weight[idx];
+                s_tr += w * (float)trgba.x;
+                s_tg += w * (float)trgba.y;
+                s_tb += w * (float)trgba.z;
+                s_cr += w * canvas_rgb[idx * 3 + 0];
+                s_cg += w * canvas_rgb[idx * 3 + 1];
+                s_cb += w * canvas_rgb[idx * 3 + 2];
+                s_e0 += w * perceptual_energy(canvas_lab[idx], target_lab[idx]);
+                s_cnt += w;
             } else {
                 float td = trans_dist[idx];
                 s_trans_cnt += (1.0f + 0.65f * td * td);
@@ -218,7 +220,7 @@ __kernel void generate_and_eval_candidates(
 
     if (lid == 0) {
         float cnt = smem[7][0];
-        if (cnt < 1.0f) {
+        if (cnt < 1e-3f) {
             l_num_alphas = 0;
         } else {
             float tr = smem[0][0], tg = smem[1][0], tb = smem[2][0];
@@ -283,6 +285,7 @@ __kernel void generate_and_eval_candidates(
         int py = by0 + gy * stride;
         int idx = py * img_w + px;
         if (target_rgba[idx].w >= 128 && inside_fh6_shape(stype, px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
+            float w = pixel_weight[idx];
             float3 tlab = target_lab[idx];
             if (num_alphas > 1) {
                 float cr = canvas_rgb[idx * 3 + 0];
@@ -294,10 +297,10 @@ __kernel void generate_and_eval_candidates(
                     float nr = inv_a * cr + af * l_opt_r[m];
                     float ng = inv_a * cg + af * l_opt_g[m];
                     float nb = inv_a * cb + af * l_opt_b[m];
-                    err_m[m] += perceptual_energy(rgb255_to_oklab(nr, ng, nb), tlab);
+                    err_m[m] += w * perceptual_energy(rgb255_to_oklab(nr, ng, nb), tlab);
                 }
             }
-            err_m[num_alphas - 1] += perceptual_energy(olab, tlab);
+            err_m[num_alphas - 1] += w * perceptual_energy(olab, tlab);
         }
     }
 

@@ -108,6 +108,117 @@ __kernel void compute_target_gradients(
     grad_angle_deg[idx] = ang;
 }
 
+__kernel void compute_pixel_weights(
+    __global const float3 *target_lab,
+    __global const uchar *target_alpha,
+    __global const float *grad_mag,
+    __global float *pixel_weight,
+    int img_w,
+    int img_h,
+    float perceptual_weight
+) {
+    int px = get_global_id(0);
+    int py = get_global_id(1);
+    if (px >= img_w || py >= img_h) return;
+
+    int idx = py * img_w + px;
+    if (target_alpha[idx] < 128 || perceptual_weight <= 0.0f) {
+        pixel_weight[idx] = 1.0f;
+        return;
+    }
+
+    float e_norm = clamp(grad_mag[idx] * (1.0f / 12.0f), 0.0f, 1.0f);
+    float3 c_lab = target_lab[idx];
+    float csum = 0.0f;
+    int ncount = 0;
+    if (px > 0) {
+        int n_idx = idx - 1;
+        if (target_alpha[n_idx] >= 128) {
+            csum += oklab_dist(c_lab, target_lab[n_idx]);
+            ncount++;
+        }
+    }
+    if (px + 1 < img_w) {
+        int n_idx = idx + 1;
+        if (target_alpha[n_idx] >= 128) {
+            csum += oklab_dist(c_lab, target_lab[n_idx]);
+            ncount++;
+        }
+    }
+    if (py > 0) {
+        int n_idx = idx - img_w;
+        if (target_alpha[n_idx] >= 128) {
+            csum += oklab_dist(c_lab, target_lab[n_idx]);
+            ncount++;
+        }
+    }
+    if (py + 1 < img_h) {
+        int n_idx = idx + img_w;
+        if (target_alpha[n_idx] >= 128) {
+            csum += oklab_dist(c_lab, target_lab[n_idx]);
+            ncount++;
+        }
+    }
+
+    float c_norm = (ncount > 0)
+        ? clamp((csum / (float)ncount) * (1.0f / 15.0f), 0.0f, 1.0f)
+        : 0.0f;
+    float saliency = clamp(0.65f * e_norm + 0.35f * c_norm, 0.0f, 1.0f);
+    pixel_weight[idx] = 1.0f + perceptual_weight * 2.5f * saliency;
+}
+
+__kernel void reduce_pixel_weight_sums(
+    __global const uchar *target_alpha,
+    __global const float *pixel_weight,
+    int total_pixels,
+    __global float *partial_sums,
+    __global float *partial_counts
+) {
+    int lid = get_local_id(0);
+    int gid = get_group_id(0);
+    int stride = get_num_groups(0) * 256;
+
+    __local float l_sum[256];
+    __local float l_cnt[256];
+
+    float acc_sum = 0.0f;
+    float acc_cnt = 0.0f;
+    for (int i = gid * 256 + lid; i < total_pixels; i += stride) {
+        if (target_alpha[i] >= 128) {
+            acc_sum += pixel_weight[i];
+            acc_cnt += 1.0f;
+        }
+    }
+    l_sum[lid] = acc_sum;
+    l_cnt[lid] = acc_cnt;
+    barrier(CLK_LOCAL_MEM_FENCE);
+
+    for (int off = 128; off > 0; off >>= 1) {
+        if (lid < off) {
+            l_sum[lid] += l_sum[lid + off];
+            l_cnt[lid] += l_cnt[lid + off];
+        }
+        barrier(CLK_LOCAL_MEM_FENCE);
+    }
+
+    if (lid == 0) {
+        partial_sums[gid] = l_sum[0];
+        partial_counts[gid] = l_cnt[0];
+    }
+}
+
+__kernel void scale_pixel_weights(
+    __global const uchar *target_alpha,
+    __global float *pixel_weight,
+    int total_pixels,
+    float scale
+) {
+    int idx = get_global_id(0);
+    if (idx < total_pixels && target_alpha[idx] >= 128) {
+        pixel_weight[idx] *= scale;
+    }
+}
+
 __kernel void rasterize_shapes_region(
     __global float *canvas_rgb,
     __global float3 *canvas_lab,
@@ -241,7 +352,9 @@ __kernel void mark_visible_shapes(
         }
 
         if (hit) {
-            atomic_xchg(&vis_flags[s_i], 1u);
+            if (vis_flags[s_i] == 0u) {
+                atomic_xchg(&vis_flags[s_i], 1u);
+            }
             trans *= (1.0f - (float)sh.a * (1.0f / 255.0f));
             if (trans <= 0.004f) {
                 break;

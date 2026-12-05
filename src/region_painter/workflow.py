@@ -287,29 +287,25 @@ def finalize_region_pass(prep):
             except Exception:
                 pass
 
-    if not exe_output:
-        exe_output = original  # fallback
-    print(f"[finalize_region_pass] find exe output: {time.time() - _t:.3f}s ({len(exe_output)} shapes)")
-
-    # Extract new shapes: shapes at the end beyond the pruned count.
-    _t = time.time()
-    exe_drawables = [s for s in exe_output if s.get("type") in (2, 16)]
-    new_drawables = exe_drawables[num_pruned:num_pruned + region_layers]
+    if exe_output:
+        exe_drawables = [s for s in exe_output if s.get("type") in (1, 2, 16)]
+        new_drawables = exe_drawables[num_pruned:num_pruned + region_layers]
+    else:
+        exe_drawables = []
+        new_drawables = []
     print(f"[finalize_region_pass] extract new shapes: {time.time() - _t:.3f}s "
           f"(exe_drawables={len(exe_drawables)}, new_drawables={len(new_drawables)})")
 
     # Merge: original full shapes + extracted new shapes.
     _t = time.time()
-    bg = original[0] if original else exe_output[0]
-    original_drawables = [s for s in original if s.get("type") in (2, 16)]
+    bg = original[0] if original else (exe_output[0] if exe_output else None)
+    original_drawables = [s for s in original if s.get("type") in (1, 2, 16)]
     merged_drawables = original_drawables + new_drawables
-    merged = [bg] + merged_drawables
+    merged = ([bg] + merged_drawables) if bg is not None else merged_drawables
     print(f"[finalize_region_pass] merge shapes: {time.time() - _t:.3f}s "
           f"(total={len(merged)}, drawables={len(merged_drawables)})")
 
     new_layers = len(new_drawables)
-    if new_layers == 0:
-        new_layers = region_layers
 
     # Save merged result to base.json (active state).
     _t = time.time()
@@ -330,8 +326,13 @@ def finalize_region_pass(prep):
     # --- Save independent checkpoint ---
     checkpoints_dir = output_dir / "checkpoints"
     checkpoints_dir.mkdir(parents=True, exist_ok=True)
-    # pass_n = number of completed passes + 1 (the one we just finished)
-    pass_num = len(state.passes) + 1
+    # pass_n = number of active passes + 1 (the one we just finished)
+    active_count = (
+        state.active_checkpoint_index + 1
+        if 0 <= state.active_checkpoint_index < len(state.passes)
+        else len(state.passes)
+    )
+    pass_num = active_count + 1
     attempt = state.next_attempt(pass_num)
     ckpt_json = checkpoints_dir / f"pass{pass_num}_attempt{attempt}.json"
     ckpt_preview = checkpoints_dir / f"pass{pass_num}_attempt{attempt}_preview.png"

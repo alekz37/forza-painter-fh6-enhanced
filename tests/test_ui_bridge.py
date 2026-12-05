@@ -279,3 +279,44 @@ class TestLiquidGlassController:
         turbo_labels = {s["label"] for s in turbo_res["settings"]}
         legacy_labels = {s["label"] for s in legacy_res["settings"]}
         assert turbo_labels.isdisjoint(legacy_labels)
+
+    def test_stop_generate_does_not_poison_shutdown_event(self, isolated_prefs):
+        ctrl = LiquidGlassController()
+        with ctrl.generation_lock:
+            ctrl.generation_running = True
+        res = ctrl.stop_generate()
+        assert res["ok"] is True
+        assert ctrl.generation_cancel_event.is_set()
+        assert not ctrl.shutdown_event.is_set()
+        assert controller_mod._is_generation_stopped(ctrl) is True
+
+    def test_save_custom_preset_preserves_turbo_keys(self, isolated_prefs, tmp_path, monkeypatch):
+        import generator_backend
+
+        user_dir = tmp_path / "user-settings"
+        monkeypatch.setattr(generator_backend, "USER_SETTINGS_DIR", user_dir)
+        monkeypatch.setattr(controller_mod, "USER_SETTINGS_DIR", user_dir)
+
+        ctrl = LiquidGlassController()
+        ctrl.set_engine("turbo")
+        res = ctrl.save_custom_preset(
+            "my-turbo-test",
+            ctrl.selected_profile_label,
+            {
+                "stopAt": "1500",
+                "maxResolution": "1200",
+                "randomSamples": "64000",
+                "mutatedSamples": "128",
+                "saveAt": "500,1000,1500",
+                "preprocessMode": "none",
+                "shapeMode": "ellipses",
+                "batchK": "4",
+                "perceptualWeight": "0.65",
+            },
+        )
+        assert res["ok"] is True
+        saved_ini = user_dir / "my-turbo-test.ini"
+        parsed = generator_backend.parse_settings(saved_ini)
+        assert parsed["shapeMode"] == "ellipses"
+        assert parsed["batchK"] == "4"
+        assert parsed["perceptualWeight"] == "0.65"

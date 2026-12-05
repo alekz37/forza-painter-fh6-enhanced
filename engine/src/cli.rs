@@ -17,6 +17,8 @@ pub struct CliArgs {
     pub importance_ratio: f32,
     /// Shape primitive mode override: dynamic | ellipses | rectangles
     pub shape_mode: Option<String>,
+    /// Perceptual edge/saliency weighting factor (0.0..=2.0); None = use INI perceptualWeight
+    pub perceptual_weight: Option<f32>,
     /// Gate 1 diagnostic mode: render -resume JSON directly to -preview and exit
     pub render_only: bool,
 }
@@ -33,6 +35,7 @@ pub fn print_usage() {
     println!("  -settings string         Path to settings ini file");
     println!("  -batch-k int             Max disjoint shapes per step (0=auto, 1=seq)");
     println!("  -importance-ratio float  Error-weighted sample fraction (default 0.80)");
+    println!("  -perceptual-weight float Edge/saliency error weight 0.0..=2.0 (default INI)");
     println!("  -shape-mode string       Primitive mode: dynamic (default) | ellipses | rectangles");
     println!("  -render-only             Render -resume shapes to -preview and exit");
 }
@@ -54,6 +57,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<CliArgs>, String> {
     let mut batch_k: Option<usize> = None;
     let mut importance_ratio: f32 = 0.80;
     let mut shape_mode: Option<String> = None;
+    let mut perceptual_weight: Option<f32> = None;
     let mut render_only = false;
 
     let mut i = 1usize;
@@ -122,15 +126,29 @@ pub fn parse_args(args: &[String]) -> Result<Option<CliArgs>, String> {
                         .trim()
                         .parse()
                         .map_err(|_| format!("invalid -batch-k value: {raw}"))?;
-                    batch_k = Some(parsed);
+                    batch_k = Some(parsed.min(16));
                 }
                 "importance-ratio" => {
                     let raw = take_val(&mut i)?;
-                    importance_ratio = raw
+                    let parsed = raw
                         .trim()
                         .parse::<f32>()
-                        .map_err(|_| format!("invalid -importance-ratio value: {raw}"))?
-                        .clamp(0.0, 1.0);
+                        .map_err(|_| format!("invalid -importance-ratio value: {raw}"))?;
+                    if !parsed.is_finite() {
+                        return Err(format!("invalid -importance-ratio value: {raw}"));
+                    }
+                    importance_ratio = parsed.clamp(0.0, 1.0);
+                }
+                "perceptual-weight" => {
+                    let raw = take_val(&mut i)?;
+                    let parsed = raw
+                        .trim()
+                        .parse::<f32>()
+                        .map_err(|_| format!("invalid -perceptual-weight value: {raw}"))?;
+                    if !parsed.is_finite() {
+                        return Err(format!("invalid -perceptual-weight value: {raw}"));
+                    }
+                    perceptual_weight = Some(parsed.clamp(0.0, 2.0));
                 }
                 "shape-mode" => {
                     let raw = take_val(&mut i)?;
@@ -168,6 +186,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<CliArgs>, String> {
         batch_k,
         importance_ratio,
         shape_mode,
+        perceptual_weight,
         render_only,
     }))
 }
@@ -197,6 +216,8 @@ mod tests {
             "8".into(),
             "-shape-mode".into(),
             "ellipses".into(),
+            "-perceptual-weight".into(),
+            "0.75".into(),
         ];
         let parsed = parse_args(&args).unwrap().unwrap();
         assert_eq!(parsed.image_path, PathBuf::from("img.png"));
@@ -208,5 +229,26 @@ mod tests {
         assert_eq!(parsed.backend, "opencl");
         assert_eq!(parsed.batch_k, Some(8));
         assert_eq!(parsed.shape_mode.as_deref(), Some("ellipses"));
+        assert_eq!(parsed.perceptual_weight, Some(0.75));
+    }
+
+    #[test]
+    fn clamps_batch_k_and_rejects_non_finite_importance_ratio() {
+        let args_clamped = vec![
+            "exe".into(),
+            "img.png".into(),
+            "-batch-k".into(),
+            "99".into(),
+        ];
+        let parsed = parse_args(&args_clamped).unwrap().unwrap();
+        assert_eq!(parsed.batch_k, Some(16));
+
+        let args_nan = vec![
+            "exe".into(),
+            "img.png".into(),
+            "-importance-ratio".into(),
+            "NaN".into(),
+        ];
+        assert!(parse_args(&args_nan).is_err());
     }
 }

@@ -18,7 +18,8 @@ __kernel void hill_climb_step(
     uint rng_salt,
     __global GpuShape *mutants_out,
     __global const float *trans_dist,
-    int shape_mode
+    int shape_mode,
+    __global const float *pixel_weight
 ) {
     int g = get_group_id(0);
     int seed_idx = g / mutations_per_seed;
@@ -218,16 +219,17 @@ __kernel void hill_climb_step(
         if (inside_fh6_shape(stype, px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
             uchar4 trgba = target_rgba[idx];
             if (trgba.w >= 128) {
+                float w = pixel_weight[idx];
                 if (l_fixed_color == 0) {
-                    s_tr += (float)trgba.x;
-                    s_tg += (float)trgba.y;
-                    s_tb += (float)trgba.z;
-                    s_cr += canvas_rgb[idx * 3 + 0];
-                    s_cg += canvas_rgb[idx * 3 + 1];
-                    s_cb += canvas_rgb[idx * 3 + 2];
+                    s_tr += w * (float)trgba.x;
+                    s_tg += w * (float)trgba.y;
+                    s_tb += w * (float)trgba.z;
+                    s_cr += w * canvas_rgb[idx * 3 + 0];
+                    s_cg += w * canvas_rgb[idx * 3 + 1];
+                    s_cb += w * canvas_rgb[idx * 3 + 2];
                 }
-                s_e0 += perceptual_energy(canvas_lab[idx], target_lab[idx]);
-                s_cnt += 1.0f;
+                s_e0 += w * perceptual_energy(canvas_lab[idx], target_lab[idx]);
+                s_cnt += w;
             } else {
                 float td = trans_dist[idx];
                 s_trans_cnt += (1.0f + 0.65f * td * td);
@@ -264,7 +266,7 @@ __kernel void hill_climb_step(
 
     if (lid == 0) {
         float cnt = smem[7][0];
-        if (cnt < 1.0f) {
+        if (cnt < 1e-3f) {
             l_valid = 0;
         } else {
             l_valid = 1;
@@ -308,7 +310,7 @@ __kernel void hill_climb_step(
             int py = by0 + gy * stride;
             int idx = py * img_w + px;
             if (target_rgba[idx].w >= 128 && inside_fh6_shape(stype, px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
-                e1 += perceptual_energy(olab, target_lab[idx]);
+                e1 += pixel_weight[idx] * perceptual_energy(olab, target_lab[idx]);
             }
         }
     } else {
@@ -322,7 +324,7 @@ __kernel void hill_climb_step(
                 float nr = inv_a * canvas_rgb[idx * 3 + 0] + af * opt_r;
                 float ng = inv_a * canvas_rgb[idx * 3 + 1] + af * opt_g;
                 float nb = inv_a * canvas_rgb[idx * 3 + 2] + af * opt_b;
-                e1 += perceptual_energy(rgb255_to_oklab(nr, ng, nb), target_lab[idx]);
+                e1 += pixel_weight[idx] * perceptual_energy(rgb255_to_oklab(nr, ng, nb), target_lab[idx]);
             }
         }
     }

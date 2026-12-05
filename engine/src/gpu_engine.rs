@@ -233,6 +233,7 @@ impl GpuEngine {
         img: &LoadedImage,
         bg_color: [u8; 4],
         grid_size: u32,
+        perceptual_weight: f32,
     ) -> Result<GpuSession<'a>, String> {
         let total_pixels = (self.width as usize) * (self.height as usize);
         let d_target_rgba = self.ctx.alloc_ro_copy(&img.rgba)?;
@@ -250,6 +251,7 @@ impl GpuEngine {
         let d_canvas_lab = self.ctx.alloc_rw(total_pixels * 16)?;
         let d_grad_angle = self.ctx.alloc_rw(total_pixels * 4)?;
         let d_grad_mag = self.ctx.alloc_rw(total_pixels * 4)?;
+        let d_pixel_weight = self.ctx.alloc_rw(total_pixels * 4)?;
 
         let grid_cells = (grid_size as usize) * (grid_size as usize);
         let d_error_grid = self.ctx.alloc_rw(grid_cells * 4)?;
@@ -301,6 +303,48 @@ impl GpuEngine {
         let gx = (((self.width as usize) + lx - 1) / lx) * lx;
         let gy = (((self.height as usize) + ly - 1) / ly) * ly;
         k_grad.dispatch_2d([gx, gy], Some([lx, ly]))?;
+
+        let k_pweight = prog.kernel("compute_pixel_weights")?;
+        k_pweight.set_buf(0, &d_target_lab)?;
+        k_pweight.set_buf(1, &d_target_alpha)?;
+        k_pweight.set_buf(2, &d_grad_mag)?;
+        k_pweight.set_buf(3, &d_pixel_weight)?;
+        k_pweight.set_val(4, &w_i)?;
+        k_pweight.set_val(5, &h_i)?;
+        k_pweight.set_val(6, &perceptual_weight)?;
+        k_pweight.dispatch_2d([gx, gy], Some([lx, ly]))?;
+
+        if perceptual_weight > 0.0 {
+            let num_groups = 256usize;
+            let wg = 256usize;
+            let d_partial_sums = self.ctx.alloc_rw(num_groups * 4)?;
+            let d_partial_counts = self.ctx.alloc_rw(num_groups * 4)?;
+            let k_pw_reduce = prog.kernel("reduce_pixel_weight_sums")?;
+            k_pw_reduce.set_buf(0, &d_target_alpha)?;
+            k_pw_reduce.set_buf(1, &d_pixel_weight)?;
+            k_pw_reduce.set_val(2, &total_i32)?;
+            k_pw_reduce.set_buf(3, &d_partial_sums)?;
+            k_pw_reduce.set_buf(4, &d_partial_counts)?;
+            k_pw_reduce.dispatch_1d(num_groups * wg, Some(wg))?;
+
+            let mut partial_sums = vec![0.0f32; num_groups];
+            let mut partial_counts = vec![0.0f32; num_groups];
+            self.ctx.read_slice(&d_partial_sums, 0, &mut partial_sums)?;
+            self.ctx.read_slice(&d_partial_counts, 0, &mut partial_counts)?;
+            let total_sum: f64 = partial_sums.iter().map(|&v| v as f64).sum();
+            let total_count: f64 = partial_counts.iter().map(|&v| v as f64).sum();
+            if total_sum > 1e-3 && total_count > 0.0 {
+                let scale = (total_count / total_sum) as f32;
+                if (scale - 1.0).abs() > 1e-5 {
+                    let k_pw_scale = prog.kernel("scale_pixel_weights")?;
+                    k_pw_scale.set_buf(0, &d_target_alpha)?;
+                    k_pw_scale.set_buf(1, &d_pixel_weight)?;
+                    k_pw_scale.set_val(2, &total_i32)?;
+                    k_pw_scale.set_val(3, &scale)?;
+                    k_pw_scale.dispatch_1d(global, Some(local))?;
+                }
+            }
+        }
         self.ctx.finish()?;
 
         let k_eval = prog.kernel("generate_and_eval_candidates")?;
@@ -324,6 +368,7 @@ impl GpuEngine {
             d_canvas_lab,
             d_grad_angle,
             d_grad_mag,
+            d_pixel_weight,
             d_error_grid,
             d_error_cdf,
             d_dirty_boxes,
@@ -357,6 +402,7 @@ pub struct GpuSession<'a> {
     d_canvas_lab: ClBuffer<'a>,
     d_grad_angle: ClBuffer<'a>,
     d_grad_mag: ClBuffer<'a>,
+    d_pixel_weight: ClBuffer<'a>,
     d_error_grid: ClBuffer<'a>,
     d_error_cdf: ClBuffer<'a>,
     d_dirty_boxes: ClBuffer<'a>,
@@ -517,6 +563,7 @@ impl GpuSession<'_> {
         self.k_err.set_val(7, &dirty_only)?;
         self.k_err.set_buf(8, &self.d_dirty_boxes)?;
         self.k_err.set_val(9, &num_dirty)?;
+        self.k_err.set_buf(10, &self.d_pixel_weight)?;
         self.k_err.dispatch_1d(total_cells * EVAL_WG_SIZE, Some(EVAL_WG_SIZE))?;
 
         let total_cells_i32 = total_cells as i32;
@@ -571,6 +618,7 @@ impl GpuSession<'_> {
         self.k_eval.set_buf(19, &self.d_trans_dist)?;
         self.k_eval.set_val(20, &shape_mode)?;
         self.k_eval.set_val(21, &rect_prob)?;
+        self.k_eval.set_buf(22, &self.d_pixel_weight)?;
 
         let launch_chunk = 16384usize;
         let mut offset = 0usize;
@@ -637,6 +685,7 @@ impl GpuSession<'_> {
         self.k_hc.set_buf(15, &self.d_hc_mutants)?;
         self.k_hc.set_buf(16, &self.d_trans_dist)?;
         self.k_hc.set_val(17, &shape_mode)?;
+        self.k_hc.set_buf(18, &self.d_pixel_weight)?;
 
         self.k_hc.dispatch_1d(n * EVAL_WG_SIZE, Some(EVAL_WG_SIZE))?;
         self.engine.ctx.read_slice(&self.d_hc_mutants, 0, &mut shapes[..n])?;
@@ -696,6 +745,7 @@ impl GpuSession<'_> {
         self.k_hc.set_buf(15, &self.d_hc_mutants)?;
         self.k_hc.set_buf(16, &self.d_trans_dist)?;
         self.k_hc.set_val(17, &shape_mode)?;
+        self.k_hc.set_buf(18, &self.d_pixel_weight)?;
 
         self.k_hc_reduce.set_buf(0, &self.d_hc_mutants)?;
         self.k_hc_reduce.set_buf(1, &self.d_hc_seeds)?;

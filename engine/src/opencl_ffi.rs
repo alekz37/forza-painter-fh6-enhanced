@@ -43,6 +43,7 @@ pub const CL_MEM_READ_ONLY: cl_bitfield = 1 << 2;
 pub const CL_MEM_COPY_HOST_PTR: cl_bitfield = 1 << 5;
 
 pub const CL_PROGRAM_BUILD_LOG: cl_uint = 0x1183;
+pub const CL_CONTEXT_PLATFORM: isize = 0x1084;
 
 #[link(name = "kernel32")]
 extern "system" {
@@ -321,9 +322,10 @@ impl ClContext {
 
         let chosen = candidates.into_iter().next().unwrap();
         let mut err: cl_int = 0;
+        let props: [isize; 3] = [CL_CONTEXT_PLATFORM, chosen.platform as isize, 0];
         let context = unsafe {
             (api.clCreateContext)(
-                ptr::null(),
+                props.as_ptr(),
                 1,
                 &chosen.device,
                 ptr::null(),

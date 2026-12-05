@@ -21,6 +21,7 @@ pub struct GeneratorSettings {
     pub preprocess_mode: String,
     pub shape_mode: String,
     pub batch_k: usize,
+    pub perceptual_weight: f32,
     pub save_at: BTreeSet<u32>,
     pub save_every: u32,
     pub stop_at: u32,
@@ -50,6 +51,7 @@ impl Default for GeneratorSettings {
             preprocess_mode: "none".to_string(),
             shape_mode: "dynamic".to_string(),
             batch_k: 0,
+            perceptual_weight: 0.0,
             save_at,
             save_every: 50,
             stop_at: 1800,
@@ -162,6 +164,13 @@ impl GeneratorSettings {
                         cfg.batch_k = n.min(16);
                     }
                 }
+                "perceptualWeight" => {
+                    if let Ok(w) = val.parse::<f32>() {
+                        if w.is_finite() {
+                            cfg.perceptual_weight = w.clamp(0.0, 2.0);
+                        }
+                    }
+                }
                 "saveAt" => {
                     let mut set = BTreeSet::new();
                     for part in val.split(',') {
@@ -236,6 +245,7 @@ randomSamples = 220000
 preprocessMode = none
 shapeMode = ellipses
 batchK = 2
+perceptualWeight = 0.65
 saveAt = 500, 1000, 1500
 saveEvery = 75
 stopAt = 1500
@@ -252,6 +262,7 @@ stopAt = 1500
         assert_eq!(cfg.random_samples, 220000);
         assert_eq!(cfg.shape_mode, "ellipses");
         assert_eq!(cfg.batch_k, 2);
+        assert!((cfg.perceptual_weight - 0.65).abs() < 1e-6);
         assert_eq!(cfg.stop_at, 1500);
         assert!(cfg.save_at.contains(&1000));
         assert_eq!(cfg.effective_random_samples(0), 40000);

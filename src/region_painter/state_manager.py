@@ -7,6 +7,7 @@ generation can be paused and resumed across application restarts.
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 
@@ -193,6 +194,10 @@ class StateManager:
         """
         import datetime as _dt
         passes = self._data.setdefault("passes", [])
+        active = self.active_checkpoint_index
+        if 0 <= active < len(passes) - 1:
+            passes = passes[:active + 1]
+            self._data["passes"] = passes
         actual_pass_num = pass_num if pass_num is not None else len(passes) + 1
         actual_attempt = attempt if attempt is not None else 1
         entry: dict = {
@@ -228,7 +233,15 @@ class StateManager:
             raise IndexError(f"Checkpoint index {index} out of range (0-{len(passes) - 1})")
         entry = passes[index]
         self._data["active_checkpoint_index"] = index
-        self._data["base_json"] = str(entry.get("json", ""))
+        base_json = self._work_dir / "base.json"
+        ckpt_raw = str(entry.get("json", ""))
+        if ckpt_raw:
+            ckpt_path = Path(ckpt_raw)
+            if ckpt_path.exists() and ckpt_path != base_json:
+                shutil.copy2(ckpt_path, base_json)
+            self._data["base_json"] = str(base_json)
+        else:
+            self._data["base_json"] = ""
         self._data["used_layers"] = self.used_layers
         self.save()
         return dict(entry)

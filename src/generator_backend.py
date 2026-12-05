@@ -70,6 +70,7 @@ SETTING_KEYS: tuple[str, ...] = (
     "preprocessMode",
     "shapeMode",
     "batchK",
+    "perceptualWeight",
     "saveAt",
     "saveEvery",
     "stopAt",

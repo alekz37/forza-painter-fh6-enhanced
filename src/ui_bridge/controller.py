@@ -51,6 +51,7 @@ from generator_backend import (
     GENERATOR_POLL_SLEEP_SECONDS,
     GENERATOR_PREVIEW_SCAN_SECONDS,
     SettingProfile,
+    SETTING_KEYS,
     USER_SETTINGS_DIR,
     best_geometry_jsons,
     build_generator_command,
@@ -85,6 +86,11 @@ from version import APP_DISPLAY_NAME, __version__, app_title
 
 _PREVIEW_CACHE_LIMIT = 24
 _PREVIEW_BOUNDS = (720, 720)
+
+
+def _is_generation_stopped(ctrl: Any) -> bool:
+    cancel = getattr(ctrl, "generation_cancel_event", None)
+    return ctrl.shutdown_event.is_set() or (cancel is not None and cancel.is_set())
 
 
 def _app_helpers():
@@ -180,6 +186,7 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
         self.table_address = ""
 
         self.shutdown_event = threading.Event()
+        self.generation_cancel_event = threading.Event()
         self.closed = False
         self.active_processes: set[subprocess.Popen] = set()
         self.process_lock = threading.Lock()
@@ -879,6 +886,14 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
             "saveAt": str(custom_values.get("saveAt") or custom_values.get("stopAt") or "3000"),
             "preprocessMode": str(custom_values.get("preprocessMode") or "none"),
         }
+        for key in SETTING_KEYS:
+            if key in values:
+                continue
+            raw_val = custom_values.get(key)
+            if raw_val is not None:
+                text_val = str(raw_val).strip()
+                if text_val:
+                    values[key] = text_val
         try:
             saved_path = write_user_settings_preset(setting, values, output)
         except OSError as exc:
@@ -1131,7 +1146,7 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
             self._log_line(f"Missing generator: {generator_exe}")
             return {"ok": False, "error": f"Missing generator: {generator_exe}"}
 
-        self.shutdown_event.clear()
+        self.generation_cancel_event.clear()
         self._reset_generation_eta()
         self._emit("progress", {"percent": 0.0, "text": ""})
         self._emit("status", {"state": "running", "label": tr(self.lang, "running"), "generation_running": True})
@@ -1146,7 +1161,7 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
                 return {"ok": False}
             procs = list(self.current_generator_procs)
         self._log_line(tr(self.lang, "stopping_generation"))
-        self.shutdown_event.set()
+        self.generation_cancel_event.set()
         for proc in procs:
             self._terminate_process(proc)
         self._emit("status", {"state": "stopped", "label": tr(self.lang, "stopped"), "generation_running": False})
@@ -1185,7 +1200,7 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
 
     def _run_sequential_generations(self, images: list[Path], setting: dict[str, Any], generator_env: dict[str, str]) -> str:
         for image_path in images:
-            if self.shutdown_event.is_set():
+            if _is_generation_stopped(self):
                 return "stopped"
             self._reset_generation_eta()
             outcome = self._run_one_generation(image_path, setting, generator_env)
@@ -1201,7 +1216,7 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
         outcomes_lock = threading.Lock()
 
         def _job_runner():
-            while not self.shutdown_event.is_set():
+            while not _is_generation_stopped(self):
                 try:
                     image_path = pending.get_nowait()
                 except queue.Empty:
@@ -1235,7 +1250,7 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
             runner.start()
         for runner in runners:
             runner.join()
-        if self.shutdown_event.is_set() or "stopped" in outcomes:
+        if _is_generation_stopped(self) or "stopped" in outcomes:
             return "stopped"
         if len(outcomes) != len(images):
             self._log_line(tr(self.lang, "parallel_jobs_incomplete").format(done=len(outcomes), total=len(images)))
@@ -1298,7 +1313,7 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
         )
         self._record_detail(f"GENERATOR COMMAND: {subprocess.list2cmdline([str(x) for x in cmd])}")
         self._log_line(f"{prefix}Running GPU generator with {setting['path'].name}")
-        if self.shutdown_event.is_set():
+        if _is_generation_stopped(self):
             return "stopped"
 
         proc = self._popen_registered(
@@ -1350,7 +1365,7 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
         next_preview_scan = 0.0
         try:
             while proc.poll() is None:
-                if self.shutdown_event.is_set():
+                if _is_generation_stopped(self):
                     self._terminate_process(proc)
                     self._log_line(tr(self.lang, "checkpoint_manual_hint"))
                     return "stopped"
@@ -1366,7 +1381,7 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
                             last_preview_mtime = mtime
                             self._emit_preview("image", newest, force_refresh=True)
                 time.sleep(GENERATOR_POLL_SLEEP_SECONDS)
-            if self.shutdown_event.is_set():
+            if _is_generation_stopped(self):
                 return "stopped"
             reader.join(timeout=1)
             _drain()

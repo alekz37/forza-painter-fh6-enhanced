@@ -415,10 +415,12 @@ def prune_shapes_for_region(
             inv_rx2 = 1.0 / (rx * rx)
             inv_ry2 = 1.0 / (ry * ry)
 
-            x_min = max(0, int(cx - rx - 1))
-            x_max = min(width - 1, int(cx + rx + 1))
-            y_min = max(0, int(cy - ry - 1))
-            y_max = min(height - 1, int(cy + ry + 1))
+            hx = math.hypot(rx * cos_t, ry * sin_t)
+            hy = math.hypot(rx * sin_t, ry * cos_t)
+            x_min = max(0, int(math.floor(cx - hx)) - 1)
+            x_max = min(width - 1, int(math.ceil(cx + hx)) + 1)
+            y_min = max(0, int(math.floor(cy - hy)) - 1)
+            y_max = min(height - 1, int(math.ceil(cy + hy)) + 1)
 
             for py in range(y_min, y_max + 1):
                 row_mask = mask_bin[py, x_min:x_max + 1]

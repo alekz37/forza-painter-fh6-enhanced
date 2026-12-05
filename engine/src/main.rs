@@ -203,15 +203,20 @@ fn run() -> Result<(), String> {
         _ => 1,
     };
 
-    let effective_batch_k = args.batch_k.unwrap_or(settings.batch_k);
+    let effective_batch_k = args.batch_k.unwrap_or(settings.batch_k).min(16);
+    let effective_perceptual_weight = args
+        .perceptual_weight
+        .unwrap_or(settings.perceptual_weight)
+        .clamp(0.0, 2.0);
 
     println!(
-        "Settings: stopAt={} randomSamples={} mutatedSamples={} batchK={} shapeMode={}",
+        "Settings: stopAt={} randomSamples={} mutatedSamples={} batchK={} shapeMode={} perceptualWeight={:.2}",
         settings.stop_at,
         settings.random_samples,
         settings.mutated_samples,
         effective_batch_k,
-        effective_shape_mode
+        effective_shape_mode,
+        effective_perceptual_weight
     );
     println!("Scoring mode: Oklab/DeltaE with GPU-computed optimal color (negative = better)");
     flush_stdout();
@@ -234,7 +239,13 @@ fn run() -> Result<(), String> {
     };
 
     let program = engine.build_program()?;
-    let session = engine.init_session(&program, &loaded_img, bg_color, settings.error_grid_size)?;
+    let session = engine.init_session(
+        &program,
+        &loaded_img,
+        bg_color,
+        settings.error_grid_size,
+        effective_perceptual_weight,
+    )?;
 
     if shapes.len() > 1 {
         let gpu_resumed: Vec<GpuShape> = shapes[1..]

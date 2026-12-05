@@ -517,3 +517,36 @@ class TestEngineScopedPresets:
         )
         assert p_cli.returncode == 0, p_cli.stderr
         assert "batchK=3" in p_cli.stdout
+
+    def test_turbo_binary_honors_ini_perceptual_weight_and_cli_override(self, tmp_path):
+        img = np.full((128, 128, 3), 40, dtype=np.uint8)
+        cv2.circle(img, (64, 64), 38, (230, 180, 40), thickness=-1)
+        cv2.line(img, (20, 20), (108, 108), (20, 220, 240), thickness=3)
+        img_path = tmp_path / "pweight.png"
+        cv2.imwrite(str(img_path), img)
+
+        ini_path = tmp_path / "pweight.ini"
+        ini_path.write_text(
+            "maxResolution = 128\nrandomSamples = 16384\nmutatedSamples = 512\nperceptualWeight = 0.65\nstopAt = 8\nsaveAt = 8\n",
+            encoding="utf-8",
+        )
+
+        out_ini = tmp_path / "out_pw_ini"
+        p_ini = subprocess.run(
+            [str(gb.TURBO_GENERATOR_EXE), str(img_path), "-settings", str(ini_path), "-output", str(out_ini), "-seed", "19"],
+            capture_output=True, text=True, timeout=60,
+        )
+        assert p_ini.returncode == 0, p_ini.stderr
+        assert "perceptualWeight=0.65" in p_ini.stdout
+        norm_ini = load_normalized_geometry(out_ini.with_suffix(".json"))
+        assert len(norm_ini["shapes"]) == 9
+
+        out_cli = tmp_path / "out_pw_cli"
+        p_cli = subprocess.run(
+            [str(gb.TURBO_GENERATOR_EXE), str(img_path), "-settings", str(ini_path), "-output", str(out_cli), "-perceptual-weight", "1.20", "-seed", "19"],
+            capture_output=True, text=True, timeout=60,
+        )
+        assert p_cli.returncode == 0, p_cli.stderr
+        assert "perceptualWeight=1.20" in p_cli.stdout
+        norm_cli = load_normalized_geometry(out_cli.with_suffix(".json"))
+        assert len(norm_cli["shapes"]) == 9

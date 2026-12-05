@@ -12,7 +12,8 @@ __kernel void compute_error_grid_cells(
     int img_h,
     int dirty_only,
     __global const int *dirty_boxes,
-    int num_dirty
+    int num_dirty,
+    __global const float *pixel_weight
 ) {
     int cell_id = get_group_id(0);
     int total_cells = grid_size * grid_size;
@@ -54,7 +55,7 @@ __kernel void compute_error_grid_cells(
         int py = y0 + dy;
         int idx = py * img_w + px;
         if (target_alpha[idx] >= 128) {
-            acc += perceptual_energy(canvas_lab[idx], target_lab[idx]);
+            acc += perceptual_energy(canvas_lab[idx], target_lab[idx]) * pixel_weight[idx];
         }
     }
     l_sum[lid] = acc;
