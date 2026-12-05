@@ -296,7 +296,7 @@ def _scale_shape_data(shape_type: int, data: list, scale: float) -> list:
     """Scale shape coordinates by *scale* (x, y, w, h are scaled; rot_deg unchanged)."""
     if shape_type == 1:  # Rectangle: [x, y, w, h]
         return [data[0] * scale, data[1] * scale, data[2] * scale, data[3] * scale]
-    elif shape_type in (2, 16):  # Rotated Rectangle / Rotated Ellipse: [x, y, w, h, rot_deg]
+    elif shape_type in (2, 4, 16, 32):  # Rotated Rectangle / Triangle / Ellipse / Half Circle: [x, y, w, h, rot_deg]
         return [data[0] * scale, data[1] * scale, data[2] * scale, data[3] * scale, data[4]]
     return data
 
@@ -321,6 +321,35 @@ def _make_shape_mask_f32(shape_type: int, data: list, fx: "np.ndarray", fy: "np.
         uw = dx * cos_t + dy * sin_t
         uh = dx * sin_t - dy * cos_t
         return (np.abs(uw) <= sw * 0.5 + 1e-4) & (np.abs(uh) <= sh * 0.5 + 1e-4)
+    elif shape_type == 4:  # Rotated Triangle
+        x, y, sw, sh = [float(v) for v in data[:4]]
+        rot_deg = float(data[4]) if len(data) >= 5 else 0.0
+        theta = np.radians(rot_deg)
+        cos_t, sin_t = np.cos(theta), np.sin(theta)
+        dx = fx - x
+        dy = fy - y
+        lx = dx * cos_t + dy * sin_t
+        ly = -dx * sin_t + dy * cos_t
+        hw = max(1.0, sw * 0.5)
+        hh = max(1.0, sh * 0.5)
+        u = lx / hw
+        v = ly / hh
+        return (v >= -1.0 - 1e-4) & (v <= 1.0 + 1e-4) & (np.abs(u) <= 0.5 * (v + 1.0) + 1e-4)
+    elif shape_type == 32:  # Half Circle
+        x, y, sw, sh = [float(v) for v in data[:4]]
+        rot_deg = float(data[4]) if len(data) >= 5 else 0.0
+        theta = np.radians(rot_deg)
+        cos_t, sin_t = np.cos(theta), np.sin(theta)
+        dx = fx - x
+        dy = fy - y
+        lx = dx * cos_t + dy * sin_t
+        ly = -dx * sin_t + dy * cos_t
+        hw = max(1.0, sw * 0.5)
+        hh = max(1.0, sh * 0.5)
+        u = lx / hw
+        v = ly / hh
+        t = 0.5 * (v + 1.0)
+        return (v >= -1.0 - 1e-4) & (v <= 1.0 + 1e-4) & (u * u + t * t <= 1.0 + 1e-4)
     elif shape_type == 16:  # Rotated Ellipse
         x, y, sw, sh = [float(v) for v in data[:4]]
         rot_deg = float(data[4]) if len(data) >= 5 else 0.0
@@ -363,7 +392,7 @@ def prune_shapes_for_region(
     for j in range(1, len(shapes)):
         s = shapes[j]
         stype = s.get("type", 0)
-        if stype not in (2, 16):
+        if stype not in (2, 4, 16, 32):
             keep[j] = True
             continue
 
@@ -375,7 +404,7 @@ def prune_shapes_for_region(
         cx, cy, sw, sh, rot_deg = data[:5]
         has_pixels_in_mask = False
 
-        if stype == 2:
+        if stype in (2, 4, 32):
             hw = max(1.0, float(sw) * 0.5)
             hh = max(1.0, float(sh) * 0.5)
             theta = math.radians(rot_deg)
@@ -395,9 +424,20 @@ def prune_shapes_for_region(
                     px = x_min + int(px_rel)
                     dx = float(px) + 0.5 - cx
                     dy = float(py) + 0.5 - cy
-                    uw = dx * cos_t + dy * sin_t
-                    uh = dx * sin_t - dy * cos_t
-                    if abs(uw) <= hw and abs(uh) <= hh:
+                    lx = dx * cos_t + dy * sin_t
+                    ly = -dx * sin_t + dy * cos_t
+                    if stype == 2:
+                        hit = abs(lx) <= hw and abs(ly) <= hh
+                    elif stype == 4:
+                        u = lx / hw
+                        v = ly / hh
+                        hit = (-1.0 <= v <= 1.0) and (abs(u) <= 0.5 * (v + 1.0))
+                    else:
+                        u = lx / hw
+                        v = ly / hh
+                        t = 0.5 * (v + 1.0)
+                        hit = (-1.0 <= v <= 1.0) and (u * u + t * t <= 1.0)
+                    if hit:
                         has_pixels_in_mask = True
                         break
                 if has_pixels_in_mask:
@@ -442,7 +482,7 @@ def prune_shapes_for_region(
         keep[j] = has_pixels_in_mask
 
     pruned = [s for i, s in enumerate(shapes) if keep[i]]
-    num_drawables = sum(1 for s in pruned if s.get("type", 0) in (2, 16))
+    num_drawables = sum(1 for s in pruned if s.get("type", 0) in (2, 4, 16, 32))
     return pruned, num_drawables
 
 

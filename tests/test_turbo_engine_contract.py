@@ -417,7 +417,7 @@ class TestTurboBinaryContracts:
         s_rect = json.loads(out_rect.with_suffix(".json").read_text(encoding="utf-8"))["shapes"][1:]
         assert s_rect and all(s["type"] == 2 for s in s_rect)
 
-        # 3. default (dynamic) -> uses both type 2 and type 16 and preserves mixed resume prefix
+        # 3. default (dynamic) -> mixes primitives and preserves mixed resume prefix
         out_dyn = tmp_path / "out_dyn"
         p_dyn = subprocess.run(
             [str(gb.TURBO_GENERATOR_EXE), str(img_path), "-settings", str(ini_path), "-output", str(out_dyn), "-seed", "11"],
@@ -426,7 +426,7 @@ class TestTurboBinaryContracts:
         assert p_dyn.returncode == 0, p_dyn.stderr
         dyn_payload = json.loads(out_dyn.with_suffix(".json").read_text(encoding="utf-8"))
         dyn_types = {s["type"] for s in dyn_payload["shapes"][1:]}
-        assert dyn_types <= {2, 16} and len(dyn_types) == 2
+        assert dyn_types <= {2, 4, 16, 32} and len(dyn_types) >= 2
 
         ini_resume = tmp_path / "modes_resume.ini"
         ini_resume.write_text(

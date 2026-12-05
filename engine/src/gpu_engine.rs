@@ -105,7 +105,7 @@ pub fn shape_record_to_gpu(rec: &ShapeRecord, img_w: i32, img_h: i32) -> Option<
             bx1,
             by1,
         })
-    } else if rec.shape_type == 2 && rec.data.len() >= 5 {
+    } else if (rec.shape_type == 2 || rec.shape_type == 4 || rec.shape_type == 32) && rec.data.len() >= 5 {
         let x = rec.data[0];
         let y = rec.data[1];
         let hw = ((rec.data[2].max(1) + 1) / 2).max(1);
@@ -118,7 +118,7 @@ pub fn shape_record_to_gpu(rec: &ShapeRecord, img_w: i32, img_h: i32) -> Option<
             w: hw,
             h: hh,
             rot_deg: rot,
-            shape_type: 2,
+            shape_type: rec.shape_type as i32,
             r: rec.color[0],
             g: rec.color[1],
             b: rec.color[2],
@@ -159,9 +159,9 @@ pub fn shape_record_to_gpu(rec: &ShapeRecord, img_w: i32, img_h: i32) -> Option<
 }
 
 pub fn gpu_shape_to_record(s: &GpuShape) -> ShapeRecord {
-    if s.shape_type == 2 {
+    if s.shape_type == 2 || s.shape_type == 4 || s.shape_type == 32 {
         ShapeRecord {
-            shape_type: 2,
+            shape_type: s.shape_type as u8,
             data: vec![
                 s.x,
                 s.y,
@@ -806,5 +806,26 @@ mod tests {
         assert_eq!(back.shape_type, 2);
         assert_eq!(back.data, vec![120, 80, 40, 20, 35]);
         assert_eq!(back.color, [10, 20, 30, 200]);
+    }
+
+    #[test]
+    fn roundtrips_triangle_and_half_circle_records_with_half_extents() {
+        for stype in [4u8, 32u8] {
+            let rec = ShapeRecord {
+                shape_type: stype,
+                data: vec![150, 90, 60, 30, 45],
+                color: [200, 100, 50, 180],
+                score: -12.0,
+            };
+            let gpu = shape_record_to_gpu(&rec, 400, 400).expect("valid new primitive");
+            assert_eq!(gpu.shape_type, stype as i32);
+            assert_eq!(gpu.w, 30);
+            assert_eq!(gpu.h, 15);
+            assert_eq!(gpu.rot_deg, 45);
+            let back = gpu_shape_to_record(&gpu);
+            assert_eq!(back.shape_type, stype);
+            assert_eq!(back.data, vec![150, 90, 60, 30, 45]);
+            assert_eq!(back.color, [200, 100, 50, 180]);
+        }
     }
 }

@@ -171,6 +171,7 @@ SUPPORTED_PAGE1_CODES = {
     1048677,  # Square
     1048678,  # Circle
     1048679,  # Triangle
+    1048685,  # Half Circle
     1048688,  # Circle Border
     1048712,  # Ellipse
 }
@@ -182,6 +183,9 @@ PRIMITIVE_NAME_WORDS = {
     "circle": 0x0066,
     "sphere": 0x0066,
     "triangle": 0x0067,
+    "half circle": 0x006D,
+    "half_circle": 0x006D,
+    "semicircle": 0x006D,
     "circle border": 0x0070,
     "circle outline": 0x0070,
     "ellipse": 0x0088,
@@ -189,11 +193,19 @@ PRIMITIVE_NAME_WORDS = {
 }
 
 LEGACY_RECTANGLE_TYPES = {1, 2}
+LEGACY_TRIANGLE_TYPES = {4}
 LEGACY_ELLIPSE_TYPES = {8, 16}
+LEGACY_HALF_CIRCLE_TYPES = {32}
 LEGACY_RECTANGLE_WORD = 0x0065
 LEGACY_ELLIPSE_WORD = 0x0066
+LEGACY_TRIANGLE_WORD = 0x0067
+LEGACY_HALF_CIRCLE_WORD = 0x006D
 LEGACY_RECTANGLE_DIVISOR = 127.0
 LEGACY_ELLIPSE_DIVISOR = 63.0
+LEGACY_TRIANGLE_DIV_X = 127.0
+LEGACY_TRIANGLE_DIV_Y = 110.0
+LEGACY_HALF_CIRCLE_DIV_X = 127.0
+LEGACY_HALF_CIRCLE_DIV_Y = 63.5
 
 
 def parse_numeric_int(value):
@@ -465,7 +477,12 @@ def legacy_geometry_shape(index, shape):
     if any(key in shape for key in ("shape_word", "shapeWord", "type_word", "typeWord", "font_shape", "fontShape")):
         return None
     type_code = parse_numeric_int(shape.get("type"))
-    if type_code not in LEGACY_RECTANGLE_TYPES and type_code not in LEGACY_ELLIPSE_TYPES:
+    if (
+        type_code not in LEGACY_RECTANGLE_TYPES
+        and type_code not in LEGACY_TRIANGLE_TYPES
+        and type_code not in LEGACY_ELLIPSE_TYPES
+        and type_code not in LEGACY_HALF_CIRCLE_TYPES
+    ):
         return None
     data = shape.get("data")
     if not isinstance(data, list) or len(data) < 4:
@@ -488,12 +505,24 @@ def legacy_geometry_shape(index, shape):
         }
     if type_code in LEGACY_RECTANGLE_TYPES:
         shape_word = LEGACY_RECTANGLE_WORD
-        divisor = LEGACY_RECTANGLE_DIVISOR
+        div_x = LEGACY_RECTANGLE_DIVISOR
+        div_y = LEGACY_RECTANGLE_DIVISOR
         rotation = rotation if type_code == 2 else 0.0
         full_code = 1048677
+    elif type_code in LEGACY_TRIANGLE_TYPES:
+        shape_word = LEGACY_TRIANGLE_WORD
+        div_x = LEGACY_TRIANGLE_DIV_X
+        div_y = LEGACY_TRIANGLE_DIV_Y
+        full_code = 1048679
+    elif type_code in LEGACY_HALF_CIRCLE_TYPES:
+        shape_word = LEGACY_HALF_CIRCLE_WORD
+        div_x = LEGACY_HALF_CIRCLE_DIV_X
+        div_y = LEGACY_HALF_CIRCLE_DIV_Y
+        full_code = 1048685
     else:
         shape_word = LEGACY_ELLIPSE_WORD
-        divisor = LEGACY_ELLIPSE_DIVISOR
+        div_x = LEGACY_ELLIPSE_DIVISOR
+        div_y = LEGACY_ELLIPSE_DIVISOR
         rotation = rotation if type_code == 16 else 0.0
         full_code = 1048678
     return {
@@ -505,8 +534,8 @@ def legacy_geometry_shape(index, shape):
         "font_shape": None,
         "x": float(x),
         "y": float(-y),
-        "sx": float(width) / divisor,
-        "sy": float(height) / divisor,
+        "sx": float(width) / div_x,
+        "sy": float(height) / div_y,
         "rotation": float((360.0 - rotation) % 360.0),
         "skew": float(data[5]) if len(data) > 5 else 0.0,
         "extra_data": list(data[5:]),

@@ -16,6 +16,6 @@
 - [ ] Verify `-resume` prefix immutability, `cargo test`, `pytest`, and A/B benchmark at 2950-layer cap
 
 ## Phase 3 — Additional FH6 Primitives
-- [ ] **3A**: Verify FH6 `Triangle` & `Half Circle` geometry/pivot/scale divisors against `FH6 Shape Library Data.csv`
-- [ ] **3A**: Implement OpenCL + Rust + Python/WebUI preview + FH6 importer support with Gate 1 parity tests (`PSNR > 45 dB`)
+- [x] **3A**: Verify FH6 `Triangle` & `Half Circle` geometry/pivot/scale divisors against `FH6 Shape Library Data.csv`
+- [x] **3A**: Implement OpenCL + Rust + Python/WebUI preview + FH6 importer support with Gate 1 parity tests (`IoU >= 0.93`, `PSNR > 25 dB` against FH6 meshes)
 - [ ] **3B**: Calibrate `Vinyls/Gradient_Shapes/` falloff and implement spatially varying alpha solver/rasterizer

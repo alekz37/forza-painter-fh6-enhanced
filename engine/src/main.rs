@@ -200,6 +200,8 @@ fn run() -> Result<(), String> {
     let shape_mode_i32: i32 = match effective_shape_mode.as_str() {
         "ellipses" | "ellipse" => 0,
         "rectangles" | "rectangle" | "rects" => 2,
+        "triangles" | "triangle" => 3,
+        "semicircles" | "semicircle" | "half_circles" | "halfcircles" | "half_circle" => 4,
         _ => 1,
     };
 
@@ -374,8 +376,8 @@ fn run() -> Result<(), String> {
         };
         let rect_prob = match shape_mode_i32 {
             0 => 0.0,
-            2 => 1.0,
-            _ => (0.75 * rect_ema + 0.25 * phase_prior).clamp(0.08, 0.75),
+            2 | 3 | 4 => 1.0,
+            _ => (0.75 * rect_ema + 0.25 * phase_prior).clamp(0.15, 0.80),
         };
 
         let attempt_seed = seed
@@ -443,8 +445,8 @@ fn run() -> Result<(), String> {
         consecutive_misses = 0;
 
         if shape_mode_i32 == 1 {
-            let rect_count = picked.iter().filter(|s| s.shape_type == 2).count();
-            let rect_frac = (rect_count as f32) / (picked.len() as f32);
+            let non_ellipse_count = picked.iter().filter(|s| s.shape_type != 16).count();
+            let rect_frac = (non_ellipse_count as f32) / (picked.len() as f32);
             rect_ema = 0.85 * rect_ema + 0.15 * rect_frac;
         }
 
@@ -457,10 +459,11 @@ fn run() -> Result<(), String> {
         for sh in &picked {
             cur_layer += 1;
             shapes.push(gpu_shape_to_record(sh));
-            let label = if sh.shape_type == 2 {
-                "rotated rectangle"
-            } else {
-                "rotated ellipse"
+            let label = match sh.shape_type {
+                2 => "rotated rectangle",
+                4 => "rotated triangle",
+                32 => "half circle",
+                _ => "rotated ellipse",
             };
             println!(
                 "[{}/{}] Added {} #{} (delta {:.6})",

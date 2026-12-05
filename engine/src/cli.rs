@@ -36,7 +36,7 @@ pub fn print_usage() {
     println!("  -batch-k int             Max disjoint shapes per step (0=auto, 1=seq)");
     println!("  -importance-ratio float  Error-weighted sample fraction (default 0.80)");
     println!("  -perceptual-weight float Edge/saliency error weight 0.0..=2.0 (default INI)");
-    println!("  -shape-mode string       Primitive mode: dynamic (default) | ellipses | rectangles");
+    println!("  -shape-mode string       Primitive mode: dynamic (default) | ellipses | rectangles | triangles | semicircles");
     println!("  -render-only             Render -resume shapes to -preview and exit");
 }
 
@@ -157,6 +157,8 @@ pub fn parse_args(args: &[String]) -> Result<Option<CliArgs>, String> {
                         "dynamic" | "mixed" | "auto" => "dynamic",
                         "ellipses" | "ellipse" => "ellipses",
                         "rectangles" | "rectangle" | "rects" => "rectangles",
+                        "triangles" | "triangle" => "triangles",
+                        "semicircles" | "semicircle" | "half_circles" | "halfcircles" | "half_circle" => "semicircles",
                         _ => return Err(format!("invalid -shape-mode value: {raw}")),
                     };
                     shape_mode = Some(mapped.to_string());

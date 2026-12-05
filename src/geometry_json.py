@@ -10,13 +10,17 @@ from utils import clamp_byte
 class ShapeType(IntEnum):
     RECTANGLE = 1
     ROTATED_RECTANGLE = 2
+    ROTATED_TRIANGLE = 4
     ROTATED_ELLIPSE = 16
+    HALF_CIRCLE = 32
 
 
 # Backwards-compatible module-level aliases.
 RECTANGLE = ShapeType.RECTANGLE
 ROTATED_RECTANGLE = ShapeType.ROTATED_RECTANGLE
+ROTATED_TRIANGLE = ShapeType.ROTATED_TRIANGLE
 ROTATED_ELLIPSE = ShapeType.ROTATED_ELLIPSE
+HALF_CIRCLE = ShapeType.HALF_CIRCLE
 
 
 TYPE_ALIASES = {
@@ -31,6 +35,11 @@ TYPE_ALIASES = {
     "rotatedrectangle": ShapeType.ROTATED_RECTANGLE,
     "rotated_rectangle": ShapeType.ROTATED_RECTANGLE,
     "rotated rectangle": ShapeType.ROTATED_RECTANGLE,
+    "4": ShapeType.ROTATED_TRIANGLE,
+    "triangle": ShapeType.ROTATED_TRIANGLE,
+    "rotatedtriangle": ShapeType.ROTATED_TRIANGLE,
+    "rotated_triangle": ShapeType.ROTATED_TRIANGLE,
+    "rotated triangle": ShapeType.ROTATED_TRIANGLE,
     "16": ShapeType.ROTATED_ELLIPSE,
     "ellipse": ShapeType.ROTATED_ELLIPSE,
     "ellipsis": ShapeType.ROTATED_ELLIPSE,
@@ -38,6 +47,13 @@ TYPE_ALIASES = {
     "rotated_ellipse": ShapeType.ROTATED_ELLIPSE,
     "rotated ellipsis": ShapeType.ROTATED_ELLIPSE,
     "rotated ellipse": ShapeType.ROTATED_ELLIPSE,
+    "32": ShapeType.HALF_CIRCLE,
+    "semicircle": ShapeType.HALF_CIRCLE,
+    "semi_circle": ShapeType.HALF_CIRCLE,
+    "semi circle": ShapeType.HALF_CIRCLE,
+    "halfcircle": ShapeType.HALF_CIRCLE,
+    "half_circle": ShapeType.HALF_CIRCLE,
+    "half circle": ShapeType.HALF_CIRCLE,
 }
 
 
@@ -89,7 +105,13 @@ def drawable_shape_count(path):
         color = shape.get("color", [])
         if len(color) == 4 and int(color[3]) <= 0:
             continue
-        if int(shape.get("type", 0)) in (ShapeType.RECTANGLE, ShapeType.ROTATED_RECTANGLE, ShapeType.ROTATED_ELLIPSE):
+        if int(shape.get("type", 0)) in (
+            ShapeType.RECTANGLE,
+            ShapeType.ROTATED_RECTANGLE,
+            ShapeType.ROTATED_TRIANGLE,
+            ShapeType.ROTATED_ELLIPSE,
+            ShapeType.HALF_CIRCLE,
+        ):
             count += 1
     return count
 
@@ -116,7 +138,13 @@ def _normalize_shape(shape):
     if not isinstance(shape, dict):
         return None
     type_id = _normalize_type(_pick(shape, "type", "Type", "shapeType", "ShapeType", "primitive", "Primitive"))
-    if type_id not in (ShapeType.RECTANGLE, ShapeType.ROTATED_RECTANGLE, ShapeType.ROTATED_ELLIPSE):
+    if type_id not in (
+        ShapeType.RECTANGLE,
+        ShapeType.ROTATED_RECTANGLE,
+        ShapeType.ROTATED_TRIANGLE,
+        ShapeType.ROTATED_ELLIPSE,
+        ShapeType.HALF_CIRCLE,
+    ):
         return None
     data = _normalize_data(shape, type_id)
     color = _normalize_color(_pick(shape, "color", "Color", "colour", "Colour", "rgba", "RGBA"))

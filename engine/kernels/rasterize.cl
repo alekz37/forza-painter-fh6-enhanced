@@ -238,7 +238,7 @@ __kernel void rasterize_shapes_region(
     int lid = get_local_id(1) * get_local_size(0) + get_local_id(0);
     if (lid < num_shapes && lid < 64) {
         GpuShape sh = shapes[lid];
-        if (sh.shape_type == 16 || sh.shape_type == 2) {
+        if (sh.shape_type == 16 || sh.shape_type == 2 || sh.shape_type == 4 || sh.shape_type == 32) {
             float theta = (float)sh.rot_deg * (M_PI_F / 180.0f);
             l_sn[lid] = sin(theta);
             l_cs[lid] = cos(theta);
@@ -247,6 +247,9 @@ __kernel void rasterize_shapes_region(
             if (sh.shape_type == 2) {
                 l_iw2[lid] = fw;
                 l_ih2[lid] = fh;
+            } else if (sh.shape_type == 4 || sh.shape_type == 32) {
+                l_iw2[lid] = 1.0f / fw;
+                l_ih2[lid] = 1.0f / fh;
             } else {
                 l_iw2[lid] = 1.0f / (fw * fw);
                 l_ih2[lid] = 1.0f / (fh * fh);
@@ -278,10 +281,8 @@ __kernel void rasterize_shapes_region(
             float fpy = (float)py;
             hit = (fpx >= (float)sh.x - hw) && (fpx <= (float)sh.x + hw)
                && (fpy >= (float)sh.y - hh) && (fpy <= (float)sh.y + hh);
-        } else if (sh.shape_type == 2) {
-            hit = inside_fh6_rotated_rect(px, py, sh.x, sh.y, l_iw2[s_i], l_ih2[s_i], l_sn[s_i], l_cs[s_i]);
-        } else if (sh.shape_type == 16) {
-            hit = inside_fh6_ellipse(px, py, sh.x, sh.y, l_iw2[s_i], l_ih2[s_i], l_sn[s_i], l_cs[s_i]);
+        } else if (sh.shape_type == 2 || sh.shape_type == 4 || sh.shape_type == 16 || sh.shape_type == 32) {
+            hit = inside_fh6_shape(sh.shape_type, px, py, sh.x, sh.y, l_iw2[s_i], l_ih2[s_i], l_sn[s_i], l_cs[s_i]);
         }
 
         if (hit) {
@@ -342,6 +343,20 @@ __kernel void mark_visible_shapes(
             float fw = max(1.0f, (float)sh.w);
             float fh = max(1.0f, (float)sh.h);
             hit = inside_fh6_rotated_rect(px, py, sh.x, sh.y, fw, fh, sn, cs);
+        } else if (sh.shape_type == 4) {
+            float theta = (float)sh.rot_deg * (M_PI_F / 180.0f);
+            float sn = sin(theta);
+            float cs = cos(theta);
+            float fw = max(1.0f, (float)sh.w);
+            float fh = max(1.0f, (float)sh.h);
+            hit = inside_fh6_rotated_triangle(px, py, sh.x, sh.y, 1.0f / fw, 1.0f / fh, sn, cs);
+        } else if (sh.shape_type == 32) {
+            float theta = (float)sh.rot_deg * (M_PI_F / 180.0f);
+            float sn = sin(theta);
+            float cs = cos(theta);
+            float fw = max(1.0f, (float)sh.w);
+            float fh = max(1.0f, (float)sh.h);
+            hit = inside_fh6_half_circle(px, py, sh.x, sh.y, 1.0f / fw, 1.0f / fh, sn, cs);
         } else if (sh.shape_type == 16) {
             float theta = (float)sh.rot_deg * (M_PI_F / 180.0f);
             float sn = sin(theta);

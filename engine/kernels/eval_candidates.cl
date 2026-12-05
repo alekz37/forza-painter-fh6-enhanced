@@ -98,6 +98,9 @@ __kernel void generate_and_eval_candidates(
             float gang = grad_angle_deg[p_idx];
             float jitter = (rng_f01(&rng) * 2.0f - 1.0f) * 10.0f;
             rot = (((int)round(gang + 90.0f + jitter)) % 360 + 360) % 360;
+            if (rng_f01(&rng) < 0.5f) {
+                rot = (rot + 180) % 360;
+            }
             ew = max(2, (int)round(exp(mix(log_min, log_max, rng_f01(&rng)))));
             float ratio = mix(0.08f, 0.42f, rng_f01(&rng));
             eh = max(1, (int)round((float)ew * ratio));
@@ -111,15 +114,30 @@ __kernel void generate_and_eval_candidates(
             stype = 16;
         } else if (shape_mode == 2) {
             stype = 2;
+        } else if (shape_mode == 3) {
+            stype = 4;
+        } else if (shape_mode == 4) {
+            stype = 32;
         } else {
-            float p_rect = edge_aligned
-                ? clamp(rect_prob * 1.6f, 0.0f, 0.85f)
-                : clamp(rect_prob * 0.5f, 0.0f, 0.65f);
-            stype = (rng_f01(&rng) < p_rect) ? 2 : 16;
+            float p_non_ellipse = edge_aligned
+                ? clamp(rect_prob * 1.75f, 0.25f, 0.85f)
+                : clamp(rect_prob * 0.85f, 0.15f, 0.70f);
+            float u_sh = rng_f01(&rng);
+            if (u_sh >= p_non_ellipse) {
+                stype = 16;
+            } else {
+                float sub = u_sh / max(1e-4f, p_non_ellipse);
+                if (sub < 0.45f) stype = 2;
+                else if (sub < 0.75f) stype = 4;
+                else stype = 32;
+            }
         }
 
+        float theta = (float)rot * (M_PI_F / 180.0f);
+        float sn = sin(theta);
+        float cs = cos(theta);
         int bx0, by0, bx1, by1;
-        shape_bbox(stype, cx, cy, ew, eh, rot, img_w, img_h, &bx0, &by0, &bx1, &by1);
+        shape_bbox_sc(stype, cx, cy, ew, eh, sn, cs, img_w, img_h, &bx0, &by0, &bx1, &by1);
         int bw = max(1, bx1 - bx0 + 1);
         int bh = max(1, by1 - by0 + 1);
         int area = bw * bh;
@@ -130,7 +148,6 @@ __kernel void generate_and_eval_candidates(
         int nx = (bw + stride - 1) / stride;
         int ny = (bh + stride - 1) / stride;
 
-        float theta = (float)rot * (M_PI_F / 180.0f);
         l_cx = cx;
         l_cy = cy;
         l_w = ew;
@@ -147,12 +164,15 @@ __kernel void generate_and_eval_candidates(
         if (stype == 2) {
             l_inv_w2 = (float)ew;
             l_inv_h2 = (float)eh;
+        } else if (stype == 4 || stype == 32) {
+            l_inv_w2 = 1.0f / max(1.0f, (float)ew);
+            l_inv_h2 = 1.0f / max(1.0f, (float)eh);
         } else {
             l_inv_w2 = 1.0f / ((float)ew * (float)ew);
             l_inv_h2 = 1.0f / ((float)eh * (float)eh);
         }
-        l_sn = sin(theta);
-        l_cs = cos(theta);
+        l_sn = sn;
+        l_cs = cs;
     }
     barrier(CLK_LOCAL_MEM_FENCE);
 
@@ -278,13 +298,22 @@ __kernel void generate_and_eval_candidates(
     float trans_cnt_saved = smem[8][0];
     float err_m[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     float3 olab = l_opaque_lab;
+    float r_af[4], r_inva[4], r_or[4], r_og[4], r_ob[4];
+    for (int m = 0; m < num_alphas - 1 && m < 4; ++m) {
+        float af_v = l_alphas[m] * (1.0f / 255.0f);
+        r_af[m] = af_v;
+        r_inva[m] = 1.0f - af_v;
+        r_or[m] = l_opt_r[m];
+        r_og[m] = l_opt_g[m];
+        r_ob[m] = l_opt_b[m];
+    }
     for (int k = lid; k < scount; k += EVAL_WG_SIZE) {
         int gy = k / nx;
         int gx = k - gy * nx;
         int px = bx0 + gx * stride;
         int py = by0 + gy * stride;
         int idx = py * img_w + px;
-        if (target_rgba[idx].w >= 128 && inside_fh6_shape(stype, px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
+        if (inside_fh6_shape(stype, px, py, cx, cy, inv_w2, inv_h2, sn, cs) && target_rgba[idx].w >= 128) {
             float w = pixel_weight[idx];
             float3 tlab = target_lab[idx];
             if (num_alphas > 1) {
@@ -292,11 +321,11 @@ __kernel void generate_and_eval_candidates(
                 float cg = canvas_rgb[idx * 3 + 1];
                 float cb = canvas_rgb[idx * 3 + 2];
                 for (int m = 0; m < num_alphas - 1; ++m) {
-                    float af = l_alphas[m] * (1.0f / 255.0f);
-                    float inv_a = 1.0f - af;
-                    float nr = inv_a * cr + af * l_opt_r[m];
-                    float ng = inv_a * cg + af * l_opt_g[m];
-                    float nb = inv_a * cb + af * l_opt_b[m];
+                    float af = r_af[m];
+                    float inv_a = r_inva[m];
+                    float nr = inv_a * cr + af * r_or[m];
+                    float ng = inv_a * cg + af * r_og[m];
+                    float nb = inv_a * cb + af * r_ob[m];
                     err_m[m] += w * perceptual_energy(rgb255_to_oklab(nr, ng, nb), tlab);
                 }
             }

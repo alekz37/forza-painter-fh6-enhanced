@@ -18,7 +18,14 @@ import subprocess
 from native import *
 from internal_classes import *
 from game_profiles import iter_profiles, PROFILES
-from geometry_json import RECTANGLE, ROTATED_ELLIPSE, ROTATED_RECTANGLE, load_normalized_geometry
+from geometry_json import (
+    HALF_CIRCLE,
+    RECTANGLE,
+    ROTATED_ELLIPSE,
+    ROTATED_RECTANGLE,
+    ROTATED_TRIANGLE,
+    load_normalized_geometry,
+)
 import colorsys
 import os
 
@@ -153,8 +160,14 @@ def draw_memory_shape(pid: int, profile, shape: Shape, index: int, cLiveryLayerT
     pos_data = struct.pack('f', shape.x) + struct.pack('f', -shape.y)
     try:
         write_process_memory(pid, current_layer_address + profile.layer_position_offset, pos_data)
-        scale_divisor = FH6_CIRCLE_BASE_SIZE if shape.type_id == ROTATED_ELLIPSE else FH6_RECTANGLE_BASE_SIZE
-        scale_data = struct.pack('f', shape.w / scale_divisor) + struct.pack('f', shape.h / scale_divisor)
+        if shape.type_id == ROTATED_ELLIPSE:
+            scale_data = struct.pack('f', shape.w / FH6_CIRCLE_BASE_SIZE) + struct.pack('f', shape.h / FH6_CIRCLE_BASE_SIZE)
+        elif shape.type_id == ROTATED_TRIANGLE:
+            scale_data = struct.pack('f', shape.w / 127.0) + struct.pack('f', shape.h / 110.0)
+        elif shape.type_id == HALF_CIRCLE:
+            scale_data = struct.pack('f', shape.w / 127.0) + struct.pack('f', shape.h / 63.5)
+        else:
+            scale_data = struct.pack('f', shape.w / FH6_RECTANGLE_BASE_SIZE) + struct.pack('f', shape.h / FH6_RECTANGLE_BASE_SIZE)
         write_process_memory(pid, current_layer_address + profile.layer_scale_offset, scale_data)
         rot_data = struct.pack('f', 360 - shape.rot_deg)
         write_process_memory(pid, current_layer_address + profile.layer_rotation_offset, rot_data)
@@ -162,6 +175,12 @@ def draw_memory_shape(pid: int, profile, shape: Shape, index: int, cLiveryLayerT
         write_process_memory(pid, current_layer_address + profile.layer_color_offset, color_data)
         if shape.type_id == ROTATED_ELLIPSE:
             shape_id_data = struct.pack('B', 102)
+            write_process_memory(pid, current_layer_address + profile.layer_shape_id_offset, shape_id_data)
+        elif shape.type_id == ROTATED_TRIANGLE:
+            shape_id_data = struct.pack('B', 103)
+            write_process_memory(pid, current_layer_address + profile.layer_shape_id_offset, shape_id_data)
+        elif shape.type_id == HALF_CIRCLE:
+            shape_id_data = struct.pack('B', 109)
             write_process_memory(pid, current_layer_address + profile.layer_shape_id_offset, shape_id_data)
         elif shape.type_id in (RECTANGLE, ROTATED_RECTANGLE):
             shape_id_data = struct.pack('B', 101)
@@ -208,7 +227,7 @@ def load_geometry(
         #shape.data = [x,y,w,h,rot_deg]
         if len(shape.get('color', [])) == 4 and int(shape['color'][3]) <= 0:
             continue
-        if shape['type'] in (ROTATED_ELLIPSE, ROTATED_RECTANGLE):
+        if shape['type'] in (ROTATED_ELLIPSE, ROTATED_RECTANGLE, ROTATED_TRIANGLE, HALF_CIRCLE):
             x,y,w,h,rot_deg = shape['data']
             r,g,b,a = shape['color']
             shapes.append(Shape(shape['type'], x, y, w, h, rot_deg, Color(r,g,b,a), False))
@@ -238,6 +257,10 @@ def load_geometry(
             elif shape.type_id == ROTATED_RECTANGLE:
                 box = cv2.boxPoints(((float(shape.x), float(shape.y)), (float(shape.w), float(shape.h)), float(shape.rot_deg)))
                 preview = cv2.fillPoly(preview, [np.rint(box).astype(np.int32)], (shape.color.b, shape.color.g, shape.color.r))
+            elif shape.type_id in (ROTATED_TRIANGLE, HALF_CIRCLE):
+                from app import _polygon_points_for_shape
+                pts = np.rint(_polygon_points_for_shape(shape.type_id, shape.x, shape.y, shape.w, shape.h, shape.rot_deg, 1.0)).astype(np.int32)
+                preview = cv2.fillPoly(preview, [pts], (shape.color.b, shape.color.g, shape.color.r))
             elif shape.type_id == RECTANGLE:
                 x0 = int(round(shape.x - shape.w / 2))
                 y0 = int(round(shape.y - shape.h / 2))

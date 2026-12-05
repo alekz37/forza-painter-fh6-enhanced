@@ -10,7 +10,7 @@ typedef struct __attribute__((aligned(16))) {
     int w;
     int h;
     int rot_deg;
-    int shape_type; // 1 = rectangle, 2 = rotated rectangle, 16 = rotated ellipse
+    int shape_type; // 1 = rectangle, 2 = rotated rectangle, 4 = rotated triangle, 16 = rotated ellipse, 32 = half circle
     uchar r;
     uchar g;
     uchar b;
@@ -72,14 +72,11 @@ inline float perceptual_energy(float3 a, float3 b) {
     return d + 0.025f * d * d;
 }
 
-inline void ellipse_bbox(
-    int cx, int cy, int w, int h, int rot_deg,
+inline void ellipse_bbox_sc(
+    int cx, int cy, int w, int h, float s, float c,
     int img_w, int img_h,
     int *bx0, int *by0, int *bx1, int *by1
 ) {
-    float theta = (float)rot_deg * (M_PI_F / 180.0f);
-    float s = sin(theta);
-    float c = cos(theta);
     float fw = (float)w;
     float fh = (float)h;
     int hx = (int)ceil(native_sqrt(fw * fw * c * c + fh * fh * s * s)) + 1;
@@ -88,6 +85,15 @@ inline void ellipse_bbox(
     *by0 = max(0, cy - hy);
     *bx1 = min(img_w - 1, cx + hx);
     *by1 = min(img_h - 1, cy + hy);
+}
+
+inline void ellipse_bbox(
+    int cx, int cy, int w, int h, int rot_deg,
+    int img_w, int img_h,
+    int *bx0, int *by0, int *bx1, int *by1
+) {
+    float theta = (float)rot_deg * (M_PI_F / 180.0f);
+    ellipse_bbox_sc(cx, cy, w, h, sin(theta), cos(theta), img_w, img_h, bx0, by0, bx1, by1);
 }
 
 inline bool inside_fh6_ellipse(
@@ -101,14 +107,11 @@ inline bool inside_fh6_ellipse(
     return (uw * uw * inv_w2 + uh * uh * inv_h2) <= 1.0f;
 }
 
-inline void rotated_rect_bbox(
-    int cx, int cy, int hw, int hh, int rot_deg,
+inline void rotated_rect_bbox_sc(
+    int cx, int cy, int hw, int hh, float s, float c,
     int img_w, int img_h,
     int *bx0, int *by0, int *bx1, int *by1
 ) {
-    float theta = (float)rot_deg * (M_PI_F / 180.0f);
-    float s = sin(theta);
-    float c = cos(theta);
     float fw = (float)hw;
     float fh = (float)hh;
     int hx = (int)ceil(fabs(fw * c) + fabs(fh * s)) + 1;
@@ -119,16 +122,34 @@ inline void rotated_rect_bbox(
     *by1 = min(img_h - 1, cy + hy);
 }
 
+inline void rotated_rect_bbox(
+    int cx, int cy, int hw, int hh, int rot_deg,
+    int img_w, int img_h,
+    int *bx0, int *by0, int *bx1, int *by1
+) {
+    float theta = (float)rot_deg * (M_PI_F / 180.0f);
+    rotated_rect_bbox_sc(cx, cy, hw, hh, sin(theta), cos(theta), img_w, img_h, bx0, by0, bx1, by1);
+}
+
+inline void shape_bbox_sc(
+    int shape_type, int cx, int cy, int w, int h, float s, float c,
+    int img_w, int img_h,
+    int *bx0, int *by0, int *bx1, int *by1
+) {
+    if (shape_type == 2 || shape_type == 4 || shape_type == 32) {
+        rotated_rect_bbox_sc(cx, cy, w, h, s, c, img_w, img_h, bx0, by0, bx1, by1);
+    } else {
+        ellipse_bbox_sc(cx, cy, w, h, s, c, img_w, img_h, bx0, by0, bx1, by1);
+    }
+}
+
 inline void shape_bbox(
     int shape_type, int cx, int cy, int w, int h, int rot_deg,
     int img_w, int img_h,
     int *bx0, int *by0, int *bx1, int *by1
 ) {
-    if (shape_type == 2) {
-        rotated_rect_bbox(cx, cy, w, h, rot_deg, img_w, img_h, bx0, by0, bx1, by1);
-    } else {
-        ellipse_bbox(cx, cy, w, h, rot_deg, img_w, img_h, bx0, by0, bx1, by1);
-    }
+    float theta = (float)rot_deg * (M_PI_F / 180.0f);
+    shape_bbox_sc(shape_type, cx, cy, w, h, sin(theta), cos(theta), img_w, img_h, bx0, by0, bx1, by1);
 }
 
 inline bool inside_fh6_rotated_rect(
@@ -142,6 +163,30 @@ inline bool inside_fh6_rotated_rect(
     return (fabs(uw) <= hw + 1e-4f) && (fabs(uh) <= hh + 1e-4f);
 }
 
+inline bool inside_fh6_rotated_triangle(
+    int px, int py,
+    int cx, int cy, float inv_hw, float inv_hh, float s, float c
+) {
+    float dx = (float)(px - cx);
+    float dy = (float)(py - cy);
+    float u = (dx * c + dy * s) * inv_hw;
+    float v = (-dx * s + dy * c) * inv_hh;
+    return (v >= -1.0f - 1e-4f) && (v <= 1.0f + 1e-4f) && (fabs(u) <= 0.5f * (v + 1.0f) + 1e-4f);
+}
+
+inline bool inside_fh6_half_circle(
+    int px, int py,
+    int cx, int cy, float inv_hw, float inv_hh, float s, float c
+) {
+    float dx = (float)(px - cx);
+    float dy = (float)(py - cy);
+    float u = (dx * c + dy * s) * inv_hw;
+    float v = (-dx * s + dy * c) * inv_hh;
+    if (v < -1.0f - 1e-4f || v > 1.0f + 1e-4f) return false;
+    float t = 0.5f * (v + 1.0f);
+    return (u * u + t * t) <= 1.0f + 1e-4f;
+}
+
 inline bool inside_fh6_shape(
     int shape_type,
     int px, int py,
@@ -149,6 +194,10 @@ inline bool inside_fh6_shape(
 ) {
     if (shape_type == 2) {
         return inside_fh6_rotated_rect(px, py, cx, cy, w_param, h_param, s, c);
+    } else if (shape_type == 4) {
+        return inside_fh6_rotated_triangle(px, py, cx, cy, w_param, h_param, s, c);
+    } else if (shape_type == 32) {
+        return inside_fh6_half_circle(px, py, cx, cy, w_param, h_param, s, c);
     }
     return inside_fh6_ellipse(px, py, cx, cy, w_param, h_param, s, c);
 }

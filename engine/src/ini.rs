@@ -155,6 +155,8 @@ impl GeneratorSettings {
                     cfg.shape_mode = match norm.as_str() {
                         "ellipses" | "ellipse" => "ellipses".to_string(),
                         "rectangles" | "rectangle" | "rects" => "rectangles".to_string(),
+                        "triangles" | "triangle" => "triangles".to_string(),
+                        "semicircles" | "semicircle" | "half_circles" | "halfcircles" | "half_circle" => "semicircles".to_string(),
                         "dynamic" | "mixed" | "auto" => "dynamic".to_string(),
                         _ => cfg.shape_mode,
                     };

@@ -542,6 +542,53 @@ export class InGamePreviewModal {
         ctx.fillStyle = a >= 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${a / 255})`;
         ctx.fillRect(-w / 2, -h / 2, w, h);
         ctx.restore();
+      } else if (type === 4) {
+        const x = s[5];
+        const y = s[6];
+        const w = s[7];
+        const h = s[8];
+        const rotDeg = s[9];
+        if (cullBounds) {
+          const bound = 0.5 * Math.hypot(w, h);
+          if (x + bound < cullBounds.minX || x - bound > cullBounds.maxX || y + bound < cullBounds.minY || y - bound > cullBounds.maxY) {
+            continue;
+          }
+        }
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate((rotDeg * Math.PI) / 180);
+        ctx.fillStyle = a >= 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${a / 255})`;
+        ctx.beginPath();
+        ctx.moveTo(0, -h / 2);
+        ctx.lineTo(w / 2, h / 2);
+        ctx.lineTo(-w / 2, h / 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      } else if (type === 32) {
+        const x = s[5];
+        const y = s[6];
+        const w = s[7];
+        const h = s[8];
+        const rotDeg = s[9];
+        if (cullBounds) {
+          const bound = 0.5 * Math.hypot(w, h);
+          if (x + bound < cullBounds.minX || x - bound > cullBounds.maxX || y + bound < cullBounds.minY || y - bound > cullBounds.maxY) {
+            continue;
+          }
+        }
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate((rotDeg * Math.PI) / 180);
+        ctx.scale(Math.max(0.5, w / 2), Math.max(0.5, h / 2));
+        ctx.fillStyle = a >= 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${a / 255})`;
+        ctx.beginPath();
+        ctx.moveTo(-1, -1);
+        ctx.lineTo(1, -1);
+        ctx.ellipse(0, -1, 1, 2, 0, 0, Math.PI, false);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
       } else if (type === 16) {
         const x = s[5];
         const y = s[6];

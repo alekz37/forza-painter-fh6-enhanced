@@ -288,7 +288,7 @@ def finalize_region_pass(prep):
                 pass
 
     if exe_output:
-        exe_drawables = [s for s in exe_output if s.get("type") in (1, 2, 16)]
+        exe_drawables = [s for s in exe_output if s.get("type") in (1, 2, 4, 16, 32)]
         new_drawables = exe_drawables[num_pruned:num_pruned + region_layers]
     else:
         exe_drawables = []
@@ -299,7 +299,7 @@ def finalize_region_pass(prep):
     # Merge: original full shapes + extracted new shapes.
     _t = time.time()
     bg = original[0] if original else (exe_output[0] if exe_output else None)
-    original_drawables = [s for s in original if s.get("type") in (1, 2, 16)]
+    original_drawables = [s for s in original if s.get("type") in (1, 2, 4, 16, 32)]
     merged_drawables = original_drawables + new_drawables
     merged = ([bg] + merged_drawables) if bg is not None else merged_drawables
     print(f"[finalize_region_pass] merge shapes: {time.time() - _t:.3f}s "

@@ -716,9 +716,15 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
                         elif shape_type == int(ShapeType.ROTATED_RECTANGLE) and len(coords) >= 5:
                             x, y, w, h, rot_deg = [float(v) for v in coords[:5]]
                             compact_shapes.append([int(ShapeType.ROTATED_RECTANGLE), r, g, b, a, x, y, w, h, rot_deg])
+                        elif shape_type == int(ShapeType.ROTATED_TRIANGLE) and len(coords) >= 5:
+                            x, y, w, h, rot_deg = [float(v) for v in coords[:5]]
+                            compact_shapes.append([int(ShapeType.ROTATED_TRIANGLE), r, g, b, a, x, y, w, h, rot_deg])
                         elif shape_type == int(ShapeType.ROTATED_ELLIPSE) and len(coords) >= 5:
                             x, y, w, h, rot_deg = [float(v) for v in coords[:5]]
                             compact_shapes.append([int(ShapeType.ROTATED_ELLIPSE), r, g, b, a, x, y, w, h, rot_deg])
+                        elif shape_type == int(ShapeType.HALF_CIRCLE) and len(coords) >= 5:
+                            x, y, w, h, rot_deg = [float(v) for v in coords[:5]]
+                            compact_shapes.append([int(ShapeType.HALF_CIRCLE), r, g, b, a, x, y, w, h, rot_deg])
                     return {
                         "ok": True,
                         "mode": "vector",
