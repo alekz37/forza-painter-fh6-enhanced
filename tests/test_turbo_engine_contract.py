@@ -456,3 +456,64 @@ class TestTurboBinaryContracts:
         assert rec["sx"] == pytest.approx(1.0)
         assert rec["sy"] == pytest.approx(2.0)
         assert rec["rotation"] == pytest.approx(325.0)
+
+
+class TestEngineScopedPresets:
+    def test_turbo_and_legacy_presets_are_strictly_scoped(self):
+        turbo_profiles = gb.load_settings(gb.GENERATOR_ENGINE_TURBO)
+        legacy_profiles = gb.load_settings(gb.GENERATOR_ENGINE_LEGACY)
+
+        turbo_names = {p.path.name.lower() for p in turbo_profiles}
+        legacy_names = {p.path.name.lower() for p in legacy_profiles}
+
+        assert len(turbo_profiles) == 6
+        assert len(legacy_profiles) == 7
+        assert turbo_names.isdisjoint(legacy_names)
+        assert legacy_names == gb.BUNDLED_LEGACY_PRESET_FILENAMES
+        assert all(p.path.parent == gb.BUNDLED_TURBO_SETTINGS_DIR for p in turbo_profiles)
+
+    def test_merged_settings_disables_progressive_when_custom_random_differs(self):
+        turbo_profiles = gb.load_settings(gb.GENERATOR_ENGINE_TURBO)
+        balanced = next(p for p in turbo_profiles if "balanced" in p.path.stem.lower())
+        assert balanced.values.get("enableProgressiveSampling") == "true"
+
+        unchanged = gb.merged_settings_values(
+            balanced,
+            {"randomSamples": balanced.values["randomSamples"]},
+        )
+        assert unchanged.get("enableProgressiveSampling") == "true"
+
+        overridden = gb.merged_settings_values(
+            balanced,
+            {"randomSamples": "32000"},
+        )
+        assert overridden["randomSamples"] == "32000"
+        assert overridden["enableProgressiveSampling"] == "false"
+
+    def test_turbo_binary_honors_ini_batch_k_and_cli_override(self, tmp_path):
+        img = np.zeros((128, 128, 3), dtype=np.uint8)
+        cv2.circle(img, (64, 64), 40, (30, 160, 240), thickness=-1)
+        img_path = tmp_path / "batchk.png"
+        cv2.imwrite(str(img_path), img)
+
+        ini_path = tmp_path / "batchk.ini"
+        ini_path.write_text(
+            "maxResolution = 128\nrandomSamples = 16384\nmutatedSamples = 512\nbatchK = 1\nstopAt = 6\nsaveAt = 6\n",
+            encoding="utf-8",
+        )
+
+        out_ini = tmp_path / "out_ini"
+        p_ini = subprocess.run(
+            [str(gb.TURBO_GENERATOR_EXE), str(img_path), "-settings", str(ini_path), "-output", str(out_ini), "-seed", "5"],
+            capture_output=True, text=True, timeout=60,
+        )
+        assert p_ini.returncode == 0, p_ini.stderr
+        assert "batchK=1" in p_ini.stdout
+
+        out_cli = tmp_path / "out_cli"
+        p_cli = subprocess.run(
+            [str(gb.TURBO_GENERATOR_EXE), str(img_path), "-settings", str(ini_path), "-output", str(out_cli), "-batch-k", "3", "-seed", "5"],
+            capture_output=True, text=True, timeout=60,
+        )
+        assert p_cli.returncode == 0, p_cli.stderr
+        assert "batchK=3" in p_cli.stdout

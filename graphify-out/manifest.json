@@ -108,9 +108,9 @@
     "semantic_hash": ""
   },
   "src/generator_backend.py": {
-    "mtime": 1796410330.4488525,
-    "seen": 1796410481.3747663,
-    "ast_hash": "1bda94a5aeb18155492eb5b4c16f8638",
+    "mtime": 1796464937.909901,
+    "seen": 1796465049.6556044,
+    "ast_hash": "e0eb3ee781840ba73c0d398fd82223a8",
     "semantic_hash": ""
   },
   "src/geometry_json.py": {
@@ -9042,15 +9042,15 @@
     "semantic_hash": ""
   },
   "engine/src/cli.rs": {
-    "mtime": 1796460076.0255778,
-    "seen": 1796460372.7250853,
-    "ast_hash": "3dd63bae781847fc64c4cb0d42025817",
+    "mtime": 1796464899.7241561,
+    "seen": 1796465049.6506062,
+    "ast_hash": "f16e77d8bf1622dd6616f35eac147d8d",
     "semantic_hash": ""
   },
   "engine/src/gpu_engine.rs": {
-    "mtime": 1796460076.0285776,
-    "seen": 1796460372.7250853,
-    "ast_hash": "e20902aac6e7129fcea6489128497596",
+    "mtime": 1796464899.7256598,
+    "seen": 1796465049.6506062,
+    "ast_hash": "947cbbc25484bd1dadf4e58ee0ed5cd9",
     "semantic_hash": ""
   },
   "engine/src/image_io.rs": {
@@ -9060,9 +9060,9 @@
     "semantic_hash": ""
   },
   "engine/src/ini.rs": {
-    "mtime": 1796460076.0275776,
-    "seen": 1796460372.7250853,
-    "ast_hash": "399001780d997013a33eade9af29ccbc",
+    "mtime": 1796464899.7241561,
+    "seen": 1796465049.6506062,
+    "ast_hash": "b655baf80646f043e340c94a4a38363a",
     "semantic_hash": ""
   },
   "engine/src/json_io.rs": {
@@ -9072,9 +9072,9 @@
     "semantic_hash": ""
   },
   "engine/src/main.rs": {
-    "mtime": 1796460076.0295784,
-    "seen": 1796460372.7250853,
-    "ast_hash": "87e2b9441c13c4604ddbf7614011b534",
+    "mtime": 1796464899.7266638,
+    "seen": 1796465049.651607,
+    "ast_hash": "fd12d65fa0d2463a083fa2a8319c58b6",
     "semantic_hash": ""
   },
   "engine/src/opencl_ffi.rs": {
@@ -9090,9 +9090,9 @@
     "semantic_hash": ""
   },
   "tests/test_turbo_engine_contract.py": {
-    "mtime": 1796460287.0132945,
-    "seen": 1796460372.7450857,
-    "ast_hash": "cab0215738b13351a71aa0943d7913c3",
+    "mtime": 1796464950.564744,
+    "seen": 1796465049.6751187,
+    "ast_hash": "44fe9a7765a706bcdc2fbab256aa6cb1",
     "semantic_hash": ""
   },
   ".specify/memory/constitution.md": {
@@ -9192,9 +9192,9 @@
     "semantic_hash": ""
   },
   "src/ui_bridge/controller.py": {
-    "mtime": 1796460121.9774323,
-    "seen": 1796460372.737089,
-    "ast_hash": "53a57986838cbc409eea5f6950e931c3",
+    "mtime": 1796464950.5637434,
+    "seen": 1796465049.6646068,
+    "ast_hash": "b41867270eb5a8aadd50b83f00189e04",
     "semantic_hash": ""
   },
   "src/ui_bridge/webview_host.py": {
@@ -9216,9 +9216,9 @@
     "semantic_hash": ""
   },
   "src/webui/js/tabs/generate.js": {
-    "mtime": 1796460145.7495193,
-    "seen": 1796460372.7390842,
-    "ast_hash": "9d9835e719728ec24f5af9e63919d130",
+    "mtime": 1796464937.913902,
+    "seen": 1796465049.6676047,
+    "ast_hash": "70a719e7514c376cc299cb11a7cae579",
     "semantic_hash": ""
   },
   "src/webui/js/tabs/import_fh6.js": {
@@ -9246,9 +9246,9 @@
     "semantic_hash": ""
   },
   "tests/test_ui_bridge.py": {
-    "mtime": 1796460983.076309,
-    "seen": 1796461186.1509597,
-    "ast_hash": "f2106d9e054d4ce97ec18302be67697d",
+    "mtime": 1796464950.565744,
+    "seen": 1796465049.6751187,
+    "ast_hash": "6953da960594c5caecd2d55a4c5fd3a0",
     "semantic_hash": ""
   },
   "specs/003-liquid-glass-ui/plan.md": {

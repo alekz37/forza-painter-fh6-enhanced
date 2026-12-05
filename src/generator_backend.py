@@ -20,8 +20,18 @@ from utils import PreprocessError
 # ---------------------------------------------------------------------------
 
 BUNDLED_SETTINGS_DIR = RESOURCE_ROOT / "config" / "settings"
+BUNDLED_TURBO_SETTINGS_DIR = BUNDLED_SETTINGS_DIR / "turbo"
 USER_SETTINGS_DIR = ROOT / "config" / "settings"
 SETTINGS_DIR = BUNDLED_SETTINGS_DIR
+BUNDLED_LEGACY_PRESET_FILENAMES: frozenset[str] = frozenset({
+    "0. especially nutritious.ini",
+    "a. keemstar fast - extremely fast.ini",
+    "b. fast - get'er'done.ini",
+    "c. balanced - good quality and speed.ini",
+    "d. slow - conserve shapes.ini",
+    "e. super slow - best quality.ini",
+    "f. i hate my gpu.ini",
+})
 GENERATOR_EXE = RESOURCE_ROOT / "bin" / "forza-painter-geometrize-go.exe"
 TURBO_GENERATOR_EXE = RESOURCE_ROOT / "bin" / "forza-painter-turbo.exe"
 GENERATOR_ENGINE_TURBO = "turbo"
@@ -58,6 +68,8 @@ SETTING_KEYS: tuple[str, ...] = (
     "previewEvery",
     "randomSamples",
     "preprocessMode",
+    "shapeMode",
+    "batchK",
     "saveAt",
     "saveEvery",
     "stopAt",
@@ -231,10 +243,18 @@ def merged_settings_values(
     base_setting: SettingProfile, custom_values: dict[str, str]
 ) -> dict[str, str]:
     values = dict(parse_settings(base_setting.path))
+    base_random = str(values.get("randomSamples", "")).strip()
     for key, value in custom_values.items():
         value = str(value).strip()
         if value:
             values[key] = value
+    custom_random = str(custom_values.get("randomSamples", "")).strip()
+    if (
+        custom_random
+        and custom_random != base_random
+        and "enableProgressiveSampling" not in custom_values
+    ):
+        values["enableProgressiveSampling"] = "false"
     return values
 
 
@@ -242,16 +262,32 @@ def merged_settings_values(
 # Profile discovery
 # ---------------------------------------------------------------------------
 
-def _settings_paths() -> Iterable[tuple[str, Path]]:
+def _settings_paths(engine: str | None = None) -> Iterable[tuple[str, Path]]:
     seen: set[str] = set()
-    for source, folder in (
-        ("bundled", BUNDLED_SETTINGS_DIR),
-        ("user", USER_SETTINGS_DIR),
-    ):
+    norm_engine = str(engine or "").strip().lower()
+    use_turbo = norm_engine == GENERATOR_ENGINE_TURBO and BUNDLED_TURBO_SETTINGS_DIR.exists()
+    turbo_bundled: list[Path] = []
+    if use_turbo:
+        turbo_bundled = [
+            p for p in sorted(BUNDLED_TURBO_SETTINGS_DIR.glob("*.ini")) if not p.name.startswith("_")
+        ]
+    if turbo_bundled:
+        folders: tuple[tuple[str, Path, bool], ...] = (
+            ("bundled", BUNDLED_TURBO_SETTINGS_DIR, False),
+            ("user", USER_SETTINGS_DIR, True),
+        )
+    else:
+        folders = (
+            ("bundled", BUNDLED_SETTINGS_DIR, False),
+            ("user", USER_SETTINGS_DIR, False),
+        )
+    for source, folder, skip_legacy_bundled in folders:
         if not folder.exists():
             continue
         for path in sorted(folder.glob("*.ini")):
             if path.name.startswith("_"):
+                continue
+            if skip_legacy_bundled and path.name.lower() in BUNDLED_LEGACY_PRESET_FILENAMES:
                 continue
             try:
                 key = str(path.resolve()).lower()
@@ -263,9 +299,9 @@ def _settings_paths() -> Iterable[tuple[str, Path]]:
             yield source, path
 
 
-def load_settings() -> list[SettingProfile]:
+def load_settings(engine: str | None = None) -> list[SettingProfile]:
     profiles: list[SettingProfile] = []
-    for index, (source, path) in enumerate(_settings_paths(), start=1):
+    for index, (source, path) in enumerate(_settings_paths(engine=engine), start=1):
         name = re.sub(r"^[a-z0-9]+[.)]\s*", "", path.stem, flags=re.IGNORECASE)
         name = name.replace(" - ", " / ")
         if source == "user":

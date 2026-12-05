@@ -50,6 +50,7 @@ from generator_backend import (
     GENERATOR_JSON_SCAN_SECONDS,
     GENERATOR_POLL_SLEEP_SECONDS,
     GENERATOR_PREVIEW_SCAN_SECONDS,
+    SettingProfile,
     USER_SETTINGS_DIR,
     best_geometry_jsons,
     build_generator_command,
@@ -141,10 +142,15 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
         glass_mode = str(self._ui_prefs.get("ui_glass_mode") or "full")
         self.glass_mode = glass_mode if glass_mode in SUPPORTED_UI_GLASS_MODES else "full"
 
-        self.settings = load_settings()
-        self.selected_profile_label = (
-            self.settings[min(2, len(self.settings) - 1)]["label"] if self.settings else ""
+        pref_engine = str(self._ui_prefs.get("generator_engine") or GENERATOR_ENGINE_TURBO)
+        self.selected_engine_key = (
+            pref_engine
+            if (pref_engine == GENERATOR_ENGINE_LEGACY or turbo_generator_available())
+            else GENERATOR_ENGINE_LEGACY
         )
+        self.settings: list[SettingProfile] = []
+        self.selected_profile_label = ""
+        self._reload_settings()
 
         self.images: list[Path] = drop_duplicate_image_names(
             Path(p) for p in (initial_images or []) if Path(p).exists()
@@ -153,12 +159,6 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
         self.json_files: list[Path] = []
         self.processes: list[dict[str, Any]] = []
 
-        pref_engine = str(self._ui_prefs.get("generator_engine") or GENERATOR_ENGINE_TURBO)
-        self.selected_engine_key = (
-            pref_engine
-            if (pref_engine == GENERATOR_ENGINE_LEGACY or turbo_generator_available())
-            else GENERATOR_ENGINE_LEGACY
-        )
         self.selected_gpu_key = str(self._ui_prefs.get("generator_gpu_device") or "")
         self.gpu_devices: list[Any] = []
         self.gpu_scan_done = False
@@ -351,7 +351,12 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
                 self._log_line(tr(self.lang, "generator_engine_fallback_log"))
             self.selected_engine_key = GENERATOR_ENGINE_LEGACY
         self._store_generation_preferences()
-        return {"selected_engine": self.selected_engine_key}
+        serialized = self._reload_settings()
+        return {
+            "selected_engine": self.selected_engine_key,
+            "settings": serialized,
+            "selected_profile_label": self.selected_profile_label,
+        }
 
     def set_gpu_device(self, gpu_key: str) -> dict[str, Any]:
         self.selected_gpu_key = str(gpu_key or "")
@@ -800,8 +805,18 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
                 return item
         return self.settings[0] if self.settings else None
 
+    def _default_profile_label(self) -> str:
+        if not self.settings:
+            return ""
+        if self.selected_engine_key == GENERATOR_ENGINE_TURBO:
+            for item in self.settings:
+                if "balanced" in item["path"].stem.lower():
+                    return item["label"]
+            return self.settings[min(1, len(self.settings) - 1)]["label"]
+        return self.settings[min(2, len(self.settings) - 1)]["label"]
+
     def _reload_settings(self, preferred_path: Path | None = None) -> list[dict[str, Any]]:
-        self.settings = load_settings()
+        self.settings = load_settings(engine=self.selected_engine_key)
         selected = None
         if preferred_path is not None:
             try:
@@ -813,7 +828,7 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
             except OSError:
                 pass
         if selected is None and self.settings:
-            selected = self.settings[min(2, len(self.settings) - 1)]["label"]
+            selected = self._default_profile_label()
         self.selected_profile_label = selected or ""
         return [_serialize_setting(s) for s in self.settings]
 

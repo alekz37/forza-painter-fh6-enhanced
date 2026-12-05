@@ -28,6 +28,7 @@ pub const EVAL_WG_SIZE: usize = 64;
 pub const CDF_WG_SIZE: usize = 256;
 pub const REDUCE_CHUNK: usize = 64;
 pub const MAX_CANDIDATES_PER_STEP: usize = 262_144;
+pub const MAX_HC_MUTANTS_PER_SEED: usize = 256;
 
 pub fn compute_ellipse_bbox(
     cx: i32,
@@ -260,7 +261,9 @@ impl GpuEngine {
         let d_candidates = self.ctx.alloc_rw(max_cands * std::mem::size_of::<GpuShape>())?;
         let d_reduced = self.ctx.alloc_rw(max_reduced * std::mem::size_of::<GpuShape>())?;
         let d_hc_seeds = self.ctx.alloc_rw(128 * std::mem::size_of::<GpuShape>())?;
-        let d_hc_mutants = self.ctx.alloc_rw(128 * 128 * std::mem::size_of::<GpuShape>())?;
+        let d_hc_mutants = self
+            .ctx
+            .alloc_rw(128 * MAX_HC_MUTANTS_PER_SEED * std::mem::size_of::<GpuShape>())?;
         let d_hc_orig_boxes = self.ctx.alloc_rw(128 * 4 * 4)?;
         let d_rast_shapes = self.ctx.alloc_rw(64 * std::mem::size_of::<GpuShape>())?;
 
@@ -654,7 +657,7 @@ impl GpuSession<'_> {
             return Ok(());
         }
         let k = seeds.len().min(128);
-        let muts_per_seed = (mutated_samples as usize / (4 * k)).clamp(64, 128);
+        let muts_per_seed = (mutated_samples as usize / (4 * k)).clamp(64, MAX_HC_MUTANTS_PER_SEED);
         let round_scales: [f32; 6] = [1.0, 0.55, 0.28, 0.14, 0.07, 0.035];
         let max_drift: f32 = if k > 1 { 16.0 } else { 64.0 };
         let enforce_pad: i32 = if k > 1 { 1 } else { 0 };

@@ -261,6 +261,11 @@ export class GenerateTab {
       btn.addEventListener("click", async () => {
         const res = await callApi("set_engine", eng.key);
         this.app.state.selected_engine = res.selected_engine;
+        if (Array.isArray(res.settings)) {
+          this.app.state.settings = res.settings;
+          this.app.state.selected_profile_label = res.selected_profile_label || "";
+          this.renderProfiles();
+        }
         this.renderEngines();
         this.app.updateEngineBadge();
       });

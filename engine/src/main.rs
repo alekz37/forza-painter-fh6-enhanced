@@ -17,7 +17,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use batch_select::{effective_batch_limit, select_disjoint_batch, BatchPolicy};
 use cli::parse_args;
-use gpu_engine::{gpu_shape_to_record, shape_record_to_gpu, GpuEngine, GpuShape};
+use gpu_engine::{
+    gpu_shape_to_record, shape_record_to_gpu, GpuEngine, GpuShape, MAX_CANDIDATES_PER_STEP,
+};
 use image_io::{load_target_image_with_dims, save_preview_png};
 use ini::GeneratorSettings;
 use json_io::{load_resume_shapes, save_geometry_atomic, ShapeRecord};
@@ -201,12 +203,14 @@ fn run() -> Result<(), String> {
         _ => 1,
     };
 
+    let effective_batch_k = args.batch_k.unwrap_or(settings.batch_k);
+
     println!(
         "Settings: stopAt={} randomSamples={} mutatedSamples={} batchK={} shapeMode={}",
         settings.stop_at,
         settings.random_samples,
         settings.mutated_samples,
-        args.batch_k,
+        effective_batch_k,
         effective_shape_mode
     );
     println!("Scoring mode: Oklab/DeltaE with GPU-computed optimal color (negative = better)");
@@ -341,13 +345,9 @@ fn run() -> Result<(), String> {
             .range((cur_layer + 1)..)
             .find(|cp| !saved_checkpoints.contains(cp))
             .copied();
-        let limit_k = effective_batch_limit(args.batch_k, cur_layer, stop_at, next_cp);
+        let limit_k = effective_batch_limit(effective_batch_k, cur_layer, stop_at, next_cp);
         let raw_samples = settings.effective_random_samples(cur_layer) as usize;
-        let sample_count = if args.importance_ratio > 0.0 {
-            (raw_samples / 2).clamp(16384, 65536)
-        } else {
-            raw_samples.clamp(16384, 131_072)
-        };
+        let sample_count = raw_samples.clamp(16384, MAX_CANDIDATES_PER_STEP);
 
         let progress = if stop_at > 0 {
             (cur_layer as f32 / stop_at as f32).clamp(0.0, 1.0)

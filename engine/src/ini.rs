@@ -20,6 +20,7 @@ pub struct GeneratorSettings {
     pub random_samples: u32,
     pub preprocess_mode: String,
     pub shape_mode: String,
+    pub batch_k: usize,
     pub save_at: BTreeSet<u32>,
     pub save_every: u32,
     pub stop_at: u32,
@@ -48,6 +49,7 @@ impl Default for GeneratorSettings {
             random_samples: 120000,
             preprocess_mode: "none".to_string(),
             shape_mode: "dynamic".to_string(),
+            batch_k: 0,
             save_at,
             save_every: 50,
             stop_at: 1800,
@@ -155,6 +157,11 @@ impl GeneratorSettings {
                         _ => cfg.shape_mode,
                     };
                 }
+                "batchK" => {
+                    if let Ok(n) = val.parse::<usize>() {
+                        cfg.batch_k = n.min(16);
+                    }
+                }
                 "saveAt" => {
                     let mut set = BTreeSet::new();
                     for part in val.split(',') {
@@ -228,6 +235,7 @@ previewEvery = 75
 randomSamples = 220000
 preprocessMode = none
 shapeMode = ellipses
+batchK = 2
 saveAt = 500, 1000, 1500
 saveEvery = 75
 stopAt = 1500
@@ -243,6 +251,7 @@ stopAt = 1500
         assert_eq!(cfg.preview_every, 75);
         assert_eq!(cfg.random_samples, 220000);
         assert_eq!(cfg.shape_mode, "ellipses");
+        assert_eq!(cfg.batch_k, 2);
         assert_eq!(cfg.stop_at, 1500);
         assert!(cfg.save_at.contains(&1000));
         assert_eq!(cfg.effective_random_samples(0), 40000);

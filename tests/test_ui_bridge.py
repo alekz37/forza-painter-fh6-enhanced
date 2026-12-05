@@ -264,3 +264,18 @@ class TestLiquidGlassController:
         bad_count = ctrl.start_full_shape_export({"layer_count": "0"})
         assert bad_count["ok"] is False
         assert bad_count["missing_layer_count"] is True
+
+    def test_set_engine_reloads_engine_scoped_presets(self, isolated_prefs):
+        ctrl = LiquidGlassController()
+        turbo_res = ctrl.set_engine("turbo")
+        assert turbo_res["selected_engine"] == "turbo"
+        assert len(turbo_res["settings"]) == 6
+        assert "balanced" in turbo_res["selected_profile_label"].lower()
+
+        legacy_res = ctrl.set_engine("legacy")
+        assert legacy_res["selected_engine"] == "legacy"
+        assert len(legacy_res["settings"]) == 7
+
+        turbo_labels = {s["label"] for s in turbo_res["settings"]}
+        legacy_labels = {s["label"] for s in legacy_res["settings"]}
+        assert turbo_labels.isdisjoint(legacy_labels)

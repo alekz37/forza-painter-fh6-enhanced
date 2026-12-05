@@ -11,8 +11,8 @@ pub struct CliArgs {
     pub profile: Option<String>,
     pub seed: Option<u64>,
     pub backend: String,
-    /// 0 = auto dynamic (1..12), 1 = strictly sequential, N = max batch K
-    pub batch_k: usize,
+    /// 0 = auto dynamic (1..8), 1 = strictly sequential, N = max batch K; None = use INI batchK
+    pub batch_k: Option<usize>,
     /// Fraction of candidates drawn from error-weighted CDF (0.0..=1.0)
     pub importance_ratio: f32,
     /// Shape primitive mode override: dynamic | ellipses | rectangles
@@ -51,7 +51,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<CliArgs>, String> {
     let mut profile: Option<String> = None;
     let mut seed: Option<u64> = None;
     let mut backend = String::from("opencl");
-    let mut batch_k: usize = 0;
+    let mut batch_k: Option<usize> = None;
     let mut importance_ratio: f32 = 0.80;
     let mut shape_mode: Option<String> = None;
     let mut render_only = false;
@@ -118,10 +118,11 @@ pub fn parse_args(args: &[String]) -> Result<Option<CliArgs>, String> {
                 }
                 "batch-k" => {
                     let raw = take_val(&mut i)?;
-                    batch_k = raw
+                    let parsed: usize = raw
                         .trim()
                         .parse()
                         .map_err(|_| format!("invalid -batch-k value: {raw}"))?;
+                    batch_k = Some(parsed);
                 }
                 "importance-ratio" => {
                     let raw = take_val(&mut i)?;
@@ -205,7 +206,7 @@ mod tests {
         assert_eq!(parsed.resume_path, Some(PathBuf::from("ckpt.json")));
         assert_eq!(parsed.seed, Some(42));
         assert_eq!(parsed.backend, "opencl");
-        assert_eq!(parsed.batch_k, 8);
+        assert_eq!(parsed.batch_k, Some(8));
         assert_eq!(parsed.shape_mode.as_deref(), Some("ellipses"));
     }
 }
