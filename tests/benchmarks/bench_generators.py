@@ -148,6 +148,10 @@ def render_geometry_rgba(json_path: Path, width: int, height: int) -> np.ndarray
             x0, y0 = int(round(x - w / 2)), int(round(y - h / 2))
             x1, y1 = int(round(x + w / 2)), int(round(y + h / 2))
             cv2.rectangle(mask, (x0, y0), (x1, y1), 1, thickness=-1)
+        elif stype == 2:
+            x, y, w, h, rot_deg = data[:5]
+            box = cv2.boxPoints(((float(x), float(y)), (float(w), float(h)), float(rot_deg)))
+            cv2.fillPoly(mask, [np.rint(box).astype(np.int32)], 1)
         elif stype == 16:
             x, y, w, h, rot_deg = data[:5]
             cv2.ellipse(

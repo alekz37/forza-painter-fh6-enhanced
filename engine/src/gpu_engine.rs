@@ -53,6 +53,30 @@ pub fn compute_ellipse_bbox(
     )
 }
 
+pub fn compute_rotated_rect_bbox(
+    cx: i32,
+    cy: i32,
+    hw: i32,
+    hh: i32,
+    rot_deg: i32,
+    img_w: i32,
+    img_h: i32,
+) -> (i32, i32, i32, i32) {
+    let theta = (rot_deg as f32).to_radians();
+    let s = theta.sin();
+    let c = theta.cos();
+    let fw = (hw.max(1)) as f32;
+    let fh = (hh.max(1)) as f32;
+    let hx = ((fw * c).abs() + (fh * s).abs()).ceil() as i32 + 1;
+    let hy = ((fw * s).abs() + (fh * c).abs()).ceil() as i32 + 1;
+    (
+        (cx - hx).max(0),
+        (cy - hy).max(0),
+        (cx + hx).min(img_w - 1),
+        (cy + hy).min(img_h - 1),
+    )
+}
+
 pub fn shape_record_to_gpu(rec: &ShapeRecord, img_w: i32, img_h: i32) -> Option<GpuShape> {
     if rec.shape_type == 1 && rec.data.len() >= 4 {
         let x = rec.data[0];
@@ -70,6 +94,30 @@ pub fn shape_record_to_gpu(rec: &ShapeRecord, img_w: i32, img_h: i32) -> Option<
             h,
             rot_deg: 0,
             shape_type: 1,
+            r: rec.color[0],
+            g: rec.color[1],
+            b: rec.color[2],
+            a: rec.color[3],
+            delta: rec.score as f32,
+            bx0,
+            by0,
+            bx1,
+            by1,
+        })
+    } else if rec.shape_type == 2 && rec.data.len() >= 5 {
+        let x = rec.data[0];
+        let y = rec.data[1];
+        let hw = ((rec.data[2].max(1) + 1) / 2).max(1);
+        let hh = ((rec.data[3].max(1) + 1) / 2).max(1);
+        let rot = rec.data[4].rem_euclid(360);
+        let (bx0, by0, bx1, by1) = compute_rotated_rect_bbox(x, y, hw, hh, rot, img_w, img_h);
+        Some(GpuShape {
+            x,
+            y,
+            w: hw,
+            h: hh,
+            rot_deg: rot,
+            shape_type: 2,
             r: rec.color[0],
             g: rec.color[1],
             b: rec.color[2],
@@ -110,11 +158,26 @@ pub fn shape_record_to_gpu(rec: &ShapeRecord, img_w: i32, img_h: i32) -> Option<
 }
 
 pub fn gpu_shape_to_record(s: &GpuShape) -> ShapeRecord {
-    ShapeRecord {
-        shape_type: 16,
-        data: vec![s.x, s.y, s.w.max(1), s.h.max(1), s.rot_deg.rem_euclid(360)],
-        color: [s.r, s.g, s.b, s.a],
-        score: s.delta as f64,
+    if s.shape_type == 2 {
+        ShapeRecord {
+            shape_type: 2,
+            data: vec![
+                s.x,
+                s.y,
+                s.w.max(1) * 2,
+                s.h.max(1) * 2,
+                s.rot_deg.rem_euclid(360),
+            ],
+            color: [s.r, s.g, s.b, s.a],
+            score: s.delta as f64,
+        }
+    } else {
+        ShapeRecord {
+            shape_type: 16,
+            data: vec![s.x, s.y, s.w.max(1), s.h.max(1), s.rot_deg.rem_euclid(360)],
+            color: [s.r, s.g, s.b, s.a],
+            score: s.delta as f64,
+        }
     }
 }
 
@@ -470,6 +533,8 @@ impl GpuSession<'_> {
         force_opaque: bool,
         posterize_levels: u32,
         seed: u64,
+        shape_mode: i32,
+        rect_prob: f32,
     ) -> Result<Vec<GpuShape>, String> {
         let count = num_candidates.clamp(64, MAX_CANDIDATES_PER_STEP);
         let w = self.engine.width as i32;
@@ -501,6 +566,8 @@ impl GpuSession<'_> {
         self.k_eval.set_val(16, &seed_hi)?;
         self.k_eval.set_buf(18, &self.d_candidates)?;
         self.k_eval.set_buf(19, &self.d_trans_dist)?;
+        self.k_eval.set_val(20, &shape_mode)?;
+        self.k_eval.set_val(21, &rect_prob)?;
 
         let launch_chunk = 16384usize;
         let mut offset = 0usize;
@@ -532,6 +599,7 @@ impl GpuSession<'_> {
         shapes: &mut [GpuShape],
         force_opaque: bool,
         posterize_levels: u32,
+        shape_mode: i32,
     ) -> Result<(), String> {
         if shapes.is_empty() {
             return Ok(());
@@ -565,6 +633,7 @@ impl GpuSession<'_> {
         self.k_hc.set_val(14, &zero_u)?;
         self.k_hc.set_buf(15, &self.d_hc_mutants)?;
         self.k_hc.set_buf(16, &self.d_trans_dist)?;
+        self.k_hc.set_val(17, &shape_mode)?;
 
         self.k_hc.dispatch_1d(n * EVAL_WG_SIZE, Some(EVAL_WG_SIZE))?;
         self.engine.ctx.read_slice(&self.d_hc_mutants, 0, &mut shapes[..n])?;
@@ -579,6 +648,7 @@ impl GpuSession<'_> {
         posterize_levels: u32,
         seed: u64,
         cur_layer: u32,
+        shape_mode: i32,
     ) -> Result<(), String> {
         if seeds.is_empty() {
             return Ok(());
@@ -622,6 +692,7 @@ impl GpuSession<'_> {
         self.k_hc.set_val(13, &post_i)?;
         self.k_hc.set_buf(15, &self.d_hc_mutants)?;
         self.k_hc.set_buf(16, &self.d_trans_dist)?;
+        self.k_hc.set_val(17, &shape_mode)?;
 
         self.k_hc_reduce.set_buf(0, &self.d_hc_mutants)?;
         self.k_hc_reduce.set_buf(1, &self.d_hc_seeds)?;
@@ -655,5 +726,32 @@ impl GpuSession<'_> {
         let mut out = vec![0.0f32; len];
         self.engine.ctx.read_slice(&self.d_canvas_rgb, 0, &mut out)?;
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrips_rotated_rect_record_with_half_extents() {
+        let rec = ShapeRecord {
+            shape_type: 2,
+            data: vec![120, 80, 40, 20, 35],
+            color: [10, 20, 30, 200],
+            score: -42.5,
+        };
+        let gpu = shape_record_to_gpu(&rec, 400, 400).expect("valid type 2");
+        assert_eq!(gpu.shape_type, 2);
+        assert_eq!(gpu.w, 20);
+        assert_eq!(gpu.h, 10);
+        assert_eq!(gpu.rot_deg, 35);
+        assert!(gpu.bx0 < 120 && gpu.bx1 > 120);
+        assert!(gpu.by0 < 80 && gpu.by1 > 80);
+
+        let back = gpu_shape_to_record(&gpu);
+        assert_eq!(back.shape_type, 2);
+        assert_eq!(back.data, vec![120, 80, 40, 20, 35]);
+        assert_eq!(back.color, [10, 20, 30, 200]);
     }
 }

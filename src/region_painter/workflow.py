@@ -293,21 +293,21 @@ def finalize_region_pass(prep):
 
     # Extract new shapes: shapes at the end beyond the pruned count.
     _t = time.time()
-    exe_type16 = [s for s in exe_output if s.get("type") == 16]
-    new_type16 = exe_type16[num_pruned:num_pruned + region_layers]
+    exe_drawables = [s for s in exe_output if s.get("type") in (2, 16)]
+    new_drawables = exe_drawables[num_pruned:num_pruned + region_layers]
     print(f"[finalize_region_pass] extract new shapes: {time.time() - _t:.3f}s "
-          f"(exe_type16={len(exe_type16)}, new_type16={len(new_type16)})")
+          f"(exe_drawables={len(exe_drawables)}, new_drawables={len(new_drawables)})")
 
     # Merge: original full shapes + extracted new shapes.
     _t = time.time()
     bg = original[0] if original else exe_output[0]
-    original_type16 = [s for s in original if s.get("type") == 16]
-    merged_type16 = original_type16 + new_type16
-    merged = [bg] + merged_type16
+    original_drawables = [s for s in original if s.get("type") in (2, 16)]
+    merged_drawables = original_drawables + new_drawables
+    merged = [bg] + merged_drawables
     print(f"[finalize_region_pass] merge shapes: {time.time() - _t:.3f}s "
-          f"(total={len(merged)}, type16={len(merged_type16)})")
+          f"(total={len(merged)}, drawables={len(merged_drawables)})")
 
-    new_layers = len(new_type16)
+    new_layers = len(new_drawables)
     if new_layers == 0:
         new_layers = region_layers
 
@@ -366,7 +366,7 @@ def finalize_region_pass(prep):
     print(f"[finalize_region_pass] cleanup: {time.time() - _t:.3f}s")
 
     print(f"[finalize_region_pass] TOTAL: {time.time() - _t0:.3f}s")
-    return {"ok": True, "new_total": len(merged_type16), "preview_png": str(preview_png),
+    return {"ok": True, "new_total": len(merged_drawables), "preview_png": str(preview_png),
             "checkpoint_json": str(ckpt_json),
             "checkpoint_preview": str(ckpt_preview),
             "checkpoint_heatmap": str(ckpt_heatmap)}

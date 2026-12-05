@@ -11,7 +11,7 @@ from PIL import Image
 
 from app import render_source_image
 from app_paths import ROOT
-from geometry_json import ROTATED_ELLIPSE
+from geometry_json import ROTATED_ELLIPSE, ROTATED_RECTANGLE
 
 
 TURBO_EXE = ROOT / "bin" / "forza-painter-turbo.exe"
@@ -80,7 +80,8 @@ def test_turbo_does_not_bleed_into_transparent_png_regions(tmp_path):
 
     painted_mask = np.zeros((128, 128), dtype=np.uint8)
     for sh in shapes[1:]:
-        if int(sh.get("type", 0)) == ROTATED_ELLIPSE and sh["color"][3] > 0:
+        stype = int(sh.get("type", 0))
+        if stype == ROTATED_ELLIPSE and sh["color"][3] > 0:
             x, y, w, h, rot = sh["data"]
             cv2.ellipse(
                 painted_mask,
@@ -92,6 +93,10 @@ def test_turbo_does_not_bleed_into_transparent_png_regions(tmp_path):
                 255,
                 thickness=-1,
             )
+        elif stype == ROTATED_RECTANGLE and sh["color"][3] > 0:
+            x, y, w, h, rot = sh["data"]
+            box = cv2.boxPoints(((float(x), float(y)), (float(w), float(h)), float(rot)))
+            cv2.fillPoly(painted_mask, [np.rint(box).astype(np.int32)], 255)
 
     # Allow a 4px edge margin around [40..88, 40..88] -> [36..92, 36..92]
     outside_region = np.ones((128, 128), dtype=bool)
@@ -156,7 +161,8 @@ def test_turbo_no_halo_bleed_on_concave_transparent_png(tmp_path):
 
     painted_mask = np.zeros((128, 128), dtype=np.uint8)
     for sh in shapes[1:]:
-        if int(sh.get("type", 0)) == ROTATED_ELLIPSE and sh["color"][3] > 0:
+        stype = int(sh.get("type", 0))
+        if stype == ROTATED_ELLIPSE and sh["color"][3] > 0:
             x, y, w, h, rot = sh["data"]
             cv2.ellipse(
                 painted_mask,
@@ -168,6 +174,10 @@ def test_turbo_no_halo_bleed_on_concave_transparent_png(tmp_path):
                 255,
                 thickness=-1,
             )
+        elif stype == ROTATED_RECTANGLE and sh["color"][3] > 0:
+            x, y, w, h, rot = sh["data"]
+            box = cv2.boxPoints(((float(x), float(y)), (float(w), float(h)), float(rot)))
+            cv2.fillPoly(painted_mask, [np.rint(box).astype(np.int32)], 255)
 
     opaque = (soft_alpha >= 128).astype(np.uint8)
     dist_out = cv2.distanceTransform(1 - opaque, cv2.DIST_L2, 5)
@@ -239,7 +249,8 @@ def test_turbo_upscales_small_transparent_png_without_stippling(tmp_path):
 
     painted_mask = np.zeros((bg_h, bg_w), dtype=np.uint8)
     for sh in shapes[1:]:
-        if int(sh.get("type", 0)) == ROTATED_ELLIPSE and sh["color"][3] > 0:
+        stype = int(sh.get("type", 0))
+        if stype == ROTATED_ELLIPSE and sh["color"][3] > 0:
             x, y, w, h, rot = sh["data"]
             cv2.ellipse(
                 painted_mask,
@@ -251,6 +262,10 @@ def test_turbo_upscales_small_transparent_png_without_stippling(tmp_path):
                 255,
                 thickness=-1,
             )
+        elif stype == ROTATED_RECTANGLE and sh["color"][3] > 0:
+            x, y, w, h, rot = sh["data"]
+            box = cv2.boxPoints(((float(x), float(y)), (float(w), float(h)), float(rot)))
+            cv2.fillPoly(painted_mask, [np.rint(box).astype(np.int32)], 255)
 
     leaked = int(np.count_nonzero(painted_mask[far_outside]))
     total_far = int(np.count_nonzero(far_outside))

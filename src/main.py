@@ -18,7 +18,7 @@ import subprocess
 from native import *
 from internal_classes import *
 from game_profiles import iter_profiles, PROFILES
-from geometry_json import RECTANGLE, ROTATED_ELLIPSE, load_normalized_geometry
+from geometry_json import RECTANGLE, ROTATED_ELLIPSE, ROTATED_RECTANGLE, load_normalized_geometry
 import colorsys
 import os
 
@@ -163,7 +163,7 @@ def draw_memory_shape(pid: int, profile, shape: Shape, index: int, cLiveryLayerT
         if shape.type_id == ROTATED_ELLIPSE:
             shape_id_data = struct.pack('B', 102)
             write_process_memory(pid, current_layer_address + profile.layer_shape_id_offset, shape_id_data)
-        elif shape.type_id == RECTANGLE:
+        elif shape.type_id in (RECTANGLE, ROTATED_RECTANGLE):
             shape_id_data = struct.pack('B', 101)
             write_process_memory(pid, current_layer_address + profile.layer_shape_id_offset, shape_id_data)
         mask_flag = struct.pack('B', 1 if shape.is_mask else 0)
@@ -208,7 +208,7 @@ def load_geometry(
         #shape.data = [x,y,w,h,rot_deg]
         if len(shape.get('color', [])) == 4 and int(shape['color'][3]) <= 0:
             continue
-        if shape['type'] == ROTATED_ELLIPSE:
+        if shape['type'] in (ROTATED_ELLIPSE, ROTATED_RECTANGLE):
             x,y,w,h,rot_deg = shape['data']
             r,g,b,a = shape['color']
             shapes.append(Shape(shape['type'], x, y, w, h, rot_deg, Color(r,g,b,a), False))
@@ -235,6 +235,9 @@ def load_geometry(
                 continue
             if shape.type_id == ROTATED_ELLIPSE:
                 preview = cv2.ellipse(preview, (shape.x, shape.y), (int(shape.h), int(shape.w)), -90 + shape.rot_deg, 0., 360, (shape.color.b, shape.color.g, shape.color.r), thickness=-1)
+            elif shape.type_id == ROTATED_RECTANGLE:
+                box = cv2.boxPoints(((float(shape.x), float(shape.y)), (float(shape.w), float(shape.h)), float(shape.rot_deg)))
+                preview = cv2.fillPoly(preview, [np.rint(box).astype(np.int32)], (shape.color.b, shape.color.g, shape.color.r))
             elif shape.type_id == RECTANGLE:
                 x0 = int(round(shape.x - shape.w / 2))
                 y0 = int(round(shape.y - shape.h / 2))

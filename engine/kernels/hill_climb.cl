@@ -17,7 +17,8 @@ __kernel void hill_climb_step(
     int posterize_levels,
     uint rng_salt,
     __global GpuShape *mutants_out,
-    __global const float *trans_dist
+    __global const float *trans_dist,
+    int shape_mode
 ) {
     int g = get_group_id(0);
     int seed_idx = g / mutations_per_seed;
@@ -26,7 +27,7 @@ __kernel void hill_climb_step(
 
     int lid = get_local_id(0);
 
-    __local int l_cx, l_cy, l_w, l_h, l_rot, l_alpha;
+    __local int l_cx, l_cy, l_w, l_h, l_rot, l_alpha, l_shape_type;
     __local int l_bx0, l_by0, l_bx1, l_by1, l_stride, l_nx, l_scount;
     __local float l_inv_w2, l_inv_h2, l_sn, l_cs;
     __local float l_opt_r, l_opt_g, l_opt_b;
@@ -42,12 +43,22 @@ __kernel void hill_climb_step(
         int eh = max(1, base.h);
         int rot = base.rot_deg;
         int al = (int)base.a;
+        int stype = (base.shape_type == 2) ? 2 : 16;
         int fixed_color = 0;
         float fr = (float)base.r;
         float fg = (float)base.g;
         float fb = (float)base.b;
 
         if (mut_idx > 0) {
+            if (shape_mode == 1 && round_scale >= 0.99f && (mut_idx == 1 || mut_idx == 2)) {
+                // Zero-cost shape flip on round 0: test opposite primitive at equal area (mut 1) and equal bounds (mut 2)
+                stype = (stype == 16) ? 2 : 16;
+                if (mut_idx == 1) {
+                    float scale = (stype == 2) ? 0.886227f : 1.128379f;
+                    ew = clamp((int)round((float)ew * scale), 1, img_w);
+                    eh = clamp((int)round((float)eh * scale), 1, img_h);
+                }
+            } else {
             uint rng = pcg32_hash(rng_salt ^ ((uint)seed_idx * 0x9E3779B9u) ^ ((uint)mut_idx * 0x85EBCA6Bu));
             rng_next(&rng);
 
@@ -129,6 +140,7 @@ __kernel void hill_climb_step(
                     al = 255;
                 }
             }
+            }
         } else {
             // mut_idx == 0: exact evaluation of the seed shape (keep exact color if polish_color)
             if (polish_color != 0) {
@@ -140,7 +152,7 @@ __kernel void hill_climb_step(
         }
 
         int bx0, by0, bx1, by1;
-        ellipse_bbox(cx, cy, ew, eh, rot, img_w, img_h, &bx0, &by0, &bx1, &by1);
+        shape_bbox(stype, cx, cy, ew, eh, rot, img_w, img_h, &bx0, &by0, &bx1, &by1);
         int bw = max(1, bx1 - bx0 + 1);
         int bh = max(1, by1 - by0 + 1);
         int area = bw * bh;
@@ -156,6 +168,7 @@ __kernel void hill_climb_step(
         l_h = eh;
         l_rot = rot;
         l_alpha = al;
+        l_shape_type = stype;
         l_bx0 = bx0;
         l_by0 = by0;
         l_bx1 = bx1;
@@ -163,8 +176,13 @@ __kernel void hill_climb_step(
         l_stride = stride;
         l_nx = nx;
         l_scount = nx * ny;
-        l_inv_w2 = 1.0f / ((float)ew * (float)ew);
-        l_inv_h2 = 1.0f / ((float)eh * (float)eh);
+        if (stype == 2) {
+            l_inv_w2 = (float)ew;
+            l_inv_h2 = (float)eh;
+        } else {
+            l_inv_w2 = 1.0f / ((float)ew * (float)ew);
+            l_inv_h2 = 1.0f / ((float)eh * (float)eh);
+        }
         l_sn = sin(theta);
         l_cs = cos(theta);
         l_fixed_color = fixed_color;
@@ -181,6 +199,7 @@ __kernel void hill_climb_step(
     int by0 = l_by0;
     int cx = l_cx;
     int cy = l_cy;
+    int stype = l_shape_type;
     float inv_w2 = l_inv_w2;
     float inv_h2 = l_inv_h2;
     float sn = l_sn;
@@ -196,7 +215,7 @@ __kernel void hill_climb_step(
         int px = bx0 + gx * stride;
         int py = by0 + gy * stride;
         int idx = py * img_w + px;
-        if (inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
+        if (inside_fh6_shape(stype, px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
             uchar4 trgba = target_rgba[idx];
             if (trgba.w >= 128) {
                 if (l_fixed_color == 0) {
@@ -288,7 +307,7 @@ __kernel void hill_climb_step(
             int px = bx0 + gx * stride;
             int py = by0 + gy * stride;
             int idx = py * img_w + px;
-            if (target_rgba[idx].w >= 128 && inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
+            if (target_rgba[idx].w >= 128 && inside_fh6_shape(stype, px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
                 e1 += perceptual_energy(olab, target_lab[idx]);
             }
         }
@@ -299,7 +318,7 @@ __kernel void hill_climb_step(
             int px = bx0 + gx * stride;
             int py = by0 + gy * stride;
             int idx = py * img_w + px;
-            if (target_rgba[idx].w >= 128 && inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
+            if (target_rgba[idx].w >= 128 && inside_fh6_shape(stype, px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
                 float nr = inv_a * canvas_rgb[idx * 3 + 0] + af * opt_r;
                 float ng = inv_a * canvas_rgb[idx * 3 + 1] + af * opt_g;
                 float nb = inv_a * canvas_rgb[idx * 3 + 2] + af * opt_b;
@@ -328,7 +347,7 @@ __kernel void hill_climb_step(
         out_sh.w = l_w;
         out_sh.h = l_h;
         out_sh.rot_deg = l_rot;
-        out_sh.shape_type = 16;
+        out_sh.shape_type = stype;
         out_sh.r = (uchar)clamp(opt_r, 0.0f, 255.0f);
         out_sh.g = (uchar)clamp(opt_g, 0.0f, 255.0f);
         out_sh.b = (uchar)clamp(opt_b, 0.0f, 255.0f);

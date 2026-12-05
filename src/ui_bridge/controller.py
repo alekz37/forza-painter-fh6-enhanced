@@ -701,6 +701,9 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
                         if shape_type == int(ShapeType.RECTANGLE) and len(coords) >= 4:
                             x, y, w, h = [float(v) for v in coords[:4]]
                             compact_shapes.append([int(ShapeType.RECTANGLE), r, g, b, a, x, y, w, h])
+                        elif shape_type == int(ShapeType.ROTATED_RECTANGLE) and len(coords) >= 5:
+                            x, y, w, h, rot_deg = [float(v) for v in coords[:5]]
+                            compact_shapes.append([int(ShapeType.ROTATED_RECTANGLE), r, g, b, a, x, y, w, h, rot_deg])
                         elif shape_type == int(ShapeType.ROTATED_ELLIPSE) and len(coords) >= 5:
                             x, y, w, h, rot_deg = [float(v) for v in coords[:5]]
                             compact_shapes.append([int(ShapeType.ROTATED_ELLIPSE), r, g, b, a, x, y, w, h, rot_deg])
@@ -1040,7 +1043,7 @@ class LiquidGlassController(RegionPaintMixin, TextVinylMixin, ExportMixin):
         progress = re.match(r"\[(\d+)/(\d+)\]\s+(.*)", text)
         if progress:
             current, total, detail = progress.groups()
-            if "Added rotated ellipse" in detail:
+            if "Added rotated ellipse" in detail or "Added rotated rectangle" in detail:
                 return f"Generated layer {current}/{total}"
             if "Saved geometry checkpoint" in detail:
                 return f"Saved JSON checkpoint {current}/{total}"

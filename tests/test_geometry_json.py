@@ -7,6 +7,7 @@ from pathlib import Path
 from geometry_json import (
     ShapeType,
     RECTANGLE,
+    ROTATED_RECTANGLE,
     ROTATED_ELLIPSE,
     normalize_geometry_payload,
     drawable_shape_count,
@@ -17,14 +18,17 @@ from utils import clamp_byte
 class TestShapeTypeEnum:
     def test_members(self):
         assert ShapeType.RECTANGLE == 1
+        assert ShapeType.ROTATED_RECTANGLE == 2
         assert ShapeType.ROTATED_ELLIPSE == 16
 
     def test_backward_compat_aliases(self):
         assert RECTANGLE is ShapeType.RECTANGLE
+        assert ROTATED_RECTANGLE is ShapeType.ROTATED_RECTANGLE
         assert ROTATED_ELLIPSE is ShapeType.ROTATED_ELLIPSE
 
     def test_int_comparable(self):
         assert ShapeType.RECTANGLE == 1
+        assert ShapeType.ROTATED_RECTANGLE == 2
         assert ShapeType.ROTATED_ELLIPSE == 16
 
 
@@ -44,6 +48,17 @@ class TestNormalizeGeometryPayload:
         result = normalize_geometry_payload(payload)
         assert result["shapes"][1]["type"] == ShapeType.ROTATED_ELLIPSE
         assert result["shapes"][1]["data"] == [50, 50, 30, 20, 45]
+
+    def test_rotated_rectangle_and_aliases(self):
+        payload = [
+            {"type": 2, "data": [50, 50, 40, 20, 30], "color": [0, 255, 0, 128]},
+            {"type": "rotated_rectangle", "data": [80, 90, 24, 12, -15], "color": [255, 0, 0, 255]},
+        ]
+        result = normalize_geometry_payload(payload)
+        assert result["shapes"][1]["type"] == ShapeType.ROTATED_RECTANGLE
+        assert result["shapes"][1]["data"] == [50, 50, 40, 20, 30]
+        assert result["shapes"][2]["type"] == ShapeType.ROTATED_RECTANGLE
+        assert result["shapes"][2]["data"] == [80, 90, 24, 12, 345]
 
     def test_unsupported_shape_is_filtered(self):
         payload = [
@@ -83,12 +98,13 @@ class TestDrawableShapeCount:
         payload = [
             {"type": 1, "data": [0, 0, 100, 200], "color": [0, 0, 0, 0]},  # bg
             {"type": 16, "data": [50, 50, 10, 10, 0], "color": [255, 0, 0, 255]},
+            {"type": 2, "data": [40, 40, 20, 12, 30], "color": [255, 255, 0, 255]},
             {"type": 16, "data": [60, 60, 10, 10, 0], "color": [0, 255, 0, 0]},  # transparent
             {"type": 1, "data": [70, 70, 10, 10], "color": [0, 0, 255, 255]},
         ]
         path = tmp_path / "test.json"
         path.write_text(json.dumps(payload))
-        assert drawable_shape_count(path) == 2
+        assert drawable_shape_count(path) == 3
 
     def test_invalid_json_returns_zero(self, tmp_path: Path):
         path = tmp_path / "bad.json"

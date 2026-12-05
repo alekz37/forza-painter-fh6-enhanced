@@ -190,12 +190,24 @@ fn run() -> Result<(), String> {
         loaded_img.height,
         loaded_img.has_transparency
     );
+    let effective_shape_mode = args
+        .shape_mode
+        .as_deref()
+        .unwrap_or(&settings.shape_mode)
+        .to_ascii_lowercase();
+    let shape_mode_i32: i32 = match effective_shape_mode.as_str() {
+        "ellipses" | "ellipse" => 0,
+        "rectangles" | "rectangle" | "rects" => 2,
+        _ => 1,
+    };
+
     println!(
-        "Settings: stopAt={} randomSamples={} mutatedSamples={} batchK={}",
+        "Settings: stopAt={} randomSamples={} mutatedSamples={} batchK={} shapeMode={}",
         settings.stop_at,
         settings.random_samples,
         settings.mutated_samples,
-        args.batch_k
+        args.batch_k,
+        effective_shape_mode
     );
     println!("Scoring mode: Oklab/DeltaE with GPU-computed optimal color (negative = better)");
     flush_stdout();
@@ -280,6 +292,7 @@ fn run() -> Result<(), String> {
     }
 
     let mut consecutive_misses = 0u32;
+    let mut rect_ema: f32 = 0.40;
     while cur_layer < stop_at {
         // Optional lossless occlusion culling on fresh (non-resumed) runs to recycle
         // completely covered early layers back into detail layers.
@@ -336,6 +349,24 @@ fn run() -> Result<(), String> {
             raw_samples.clamp(16384, 131_072)
         };
 
+        let progress = if stop_at > 0 {
+            (cur_layer as f32 / stop_at as f32).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let phase_prior = if progress < 0.25 {
+            0.40
+        } else if progress < 0.75 {
+            0.30
+        } else {
+            0.20
+        };
+        let rect_prob = match shape_mode_i32 {
+            0 => 0.0,
+            2 => 1.0,
+            _ => (0.75 * rect_ema + 0.25 * phase_prior).clamp(0.08, 0.75),
+        };
+
         let attempt_seed = seed
             .wrapping_add((consecutive_misses as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15))
             .wrapping_add((cull_stage as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9));
@@ -347,6 +378,8 @@ fn run() -> Result<(), String> {
             settings.force_opaque_shapes,
             settings.posterize_levels,
             attempt_seed,
+            shape_mode_i32,
+            rect_prob,
         )?;
 
         candidates.retain(|s| s.a > 0 && s.delta.is_finite() && s.delta < 0.0);
@@ -358,6 +391,7 @@ fn run() -> Result<(), String> {
             &mut candidates,
             settings.force_opaque_shapes,
             settings.posterize_levels,
+            shape_mode_i32,
         )?;
 
         let mut picked = select_disjoint_batch(
@@ -383,6 +417,7 @@ fn run() -> Result<(), String> {
                 settings.posterize_levels,
                 attempt_seed,
                 cur_layer,
+                shape_mode_i32,
             )?;
         }
 
@@ -396,6 +431,12 @@ fn run() -> Result<(), String> {
         }
         consecutive_misses = 0;
 
+        if shape_mode_i32 == 1 {
+            let rect_count = picked.iter().filter(|s| s.shape_type == 2).count();
+            let rect_frac = (rect_count as f32) / (picked.len() as f32);
+            rect_ema = 0.85 * rect_ema + 0.15 * rect_frac;
+        }
+
         session.rasterize_shapes(&picked)?;
         if args.importance_ratio > 0.0 && cur_layer + (picked.len() as u32) < stop_at {
             session.update_error_grid_and_cdf(Some(&picked))?;
@@ -405,9 +446,14 @@ fn run() -> Result<(), String> {
         for sh in &picked {
             cur_layer += 1;
             shapes.push(gpu_shape_to_record(sh));
+            let label = if sh.shape_type == 2 {
+                "rotated rectangle"
+            } else {
+                "rotated ellipse"
+            };
             println!(
-                "[{}/{}] Added rotated ellipse #{} (delta {:.6})",
-                cur_layer, stop_at, cur_layer, sh.delta
+                "[{}/{}] Added {} #{} (delta {:.6})",
+                cur_layer, stop_at, label, cur_layer, sh.delta
             );
             if settings.save_at.contains(&cur_layer) && !saved_checkpoints.contains(&cur_layer) {
                 saved_checkpoints.insert(cur_layer);

@@ -126,7 +126,10 @@ class TestTurboBinaryContracts:
         assert "Loaded image:" in stdout
         assert "Settings:" in stdout
         assert "Scoring mode:" in stdout
-        assert "[30/30] Added rotated ellipse #30" in stdout
+        assert (
+            "[30/30] Added rotated ellipse #30" in stdout
+            or "[30/30] Added rotated rectangle #30" in stdout
+        )
         assert "FINISHED" in stdout
 
         ckpt15 = tmp_path / "out_sample.15.json"
@@ -324,3 +327,132 @@ class TestTurboBinaryContracts:
         cv_mask = _draw_shapes_to_canvas(cv2, np, shapes, w, h)[:, :, 0] > 127
         iou = float(np.sum(turbo_mask & cv_mask)) / float(np.sum(turbo_mask | cv_mask))
         assert iou > 0.96
+
+    @pytest.mark.parametrize("rot_deg", [0, 30, 45, 90, 135, 270])
+    def test_rotated_rectangle_orientation_matches_cv2_and_pillow(self, tmp_path, rot_deg):
+        w, h = 256, 256
+        shapes = [
+            {"type": 1, "data": [0, 0, w, h], "color": [0, 0, 0, 255], "score": 0.0},
+            {"type": 2, "data": [128, 128, 140, 44, rot_deg], "color": [255, 255, 255, 255], "score": -1.0},
+            {"type": 16, "data": [36, 36, 22, 12, (rot_deg + 25) % 360], "color": [60, 200, 120, 255], "score": -1.0},
+        ]
+        target_path = tmp_path / f"tr_{rot_deg}.png"
+        cv2.imwrite(str(target_path), np.zeros((h, w, 3), dtype=np.uint8))
+        resume_path = tmp_path / f"sr_{rot_deg}.json"
+        resume_path.write_text(json.dumps({"shapes": shapes}), encoding="utf-8")
+        prev_path = tmp_path / f"pr_{rot_deg}.png"
+        ini_path = tmp_path / f"ir_{rot_deg}.ini"
+        ini_path.write_text(f"maxResolution = {w}\nmaxPreviewSize = {w}\n", encoding="utf-8")
+
+        proc = subprocess.run(
+            [
+                str(gb.TURBO_GENERATOR_EXE),
+                str(target_path),
+                "-settings", str(ini_path),
+                "-resume", str(resume_path),
+                "-preview", str(prev_path),
+                "-render-only",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert proc.returncode == 0, proc.stderr
+
+        turbo_bgr = cv2.imread(str(prev_path), cv2.IMREAD_COLOR)
+        cv_bgr = _draw_shapes_to_canvas(cv2, np, shapes, w, h)
+        turbo_mask = turbo_bgr[:, :, 0] > 127
+        cv_mask = cv_bgr[:, :, 0] > 127
+        iou = float(np.sum(turbo_mask & cv_mask)) / float(np.sum(turbo_mask | cv_mask))
+        assert iou > 0.96
+
+        # Also verify Pillow rotated-rect helper & Region Painter f32 mask parity
+        from PIL import Image, ImageDraw
+        from app import draw_preview_rotated_rect_pillow
+        from region_painter.preview_renderer import _make_shape_mask_f32
+
+        pil_img = Image.new("RGB", (w, h), (0, 0, 0))
+        pil_draw = ImageDraw.Draw(pil_img)
+        draw_preview_rotated_rect_pillow(pil_draw, 128, 128, 140, 44, rot_deg, (255, 255, 255), 1.0)
+        pil_mask = np.array(pil_img)[:, :, 0] > 127
+        rect_only_gpu = cv2.imread(str(prev_path), cv2.IMREAD_COLOR)[:, :, 2] > 200
+        pil_iou = float(np.sum(rect_only_gpu & pil_mask)) / float(np.sum(rect_only_gpu | pil_mask))
+        assert pil_iou > 0.94
+
+        yy, xx = np.mgrid[0:h, 0:w]
+        f32_mask = _make_shape_mask_f32(2, [128, 128, 140, 44, rot_deg], xx.astype(np.float32), yy.astype(np.float32))
+        f32_iou = float(np.sum(rect_only_gpu & f32_mask)) / float(np.sum(rect_only_gpu | f32_mask))
+        assert f32_iou > 0.99
+
+    def test_shape_modes_and_mixed_resume(self, tmp_path):
+        img = np.full((256, 256, 3), 30, dtype=np.uint8)
+        cv2.rectangle(img, (24, 30), (140, 110), (230, 80, 40), thickness=-1)
+        cv2.circle(img, (185, 175), 48, (40, 210, 140), thickness=-1)
+        img_path = tmp_path / "mixed_src.png"
+        cv2.imwrite(str(img_path), img)
+
+        ini_path = tmp_path / "modes.ini"
+        ini_path.write_text(
+            "maxResolution = 256\nrandomSamples = 8192\nmutatedSamples = 256\nstopAt = 16\nsaveAt = 16\n",
+            encoding="utf-8",
+        )
+
+        # 1. ellipses mode -> strictly type 16
+        out_ell = tmp_path / "out_ell"
+        p_ell = subprocess.run(
+            [str(gb.TURBO_GENERATOR_EXE), str(img_path), "-settings", str(ini_path), "-output", str(out_ell), "-shape-mode", "ellipses", "-seed", "11"],
+            capture_output=True, text=True, timeout=60,
+        )
+        assert p_ell.returncode == 0, p_ell.stderr
+        s_ell = json.loads(out_ell.with_suffix(".json").read_text(encoding="utf-8"))["shapes"][1:]
+        assert s_ell and all(s["type"] == 16 for s in s_ell)
+
+        # 2. rectangles mode -> strictly type 2
+        out_rect = tmp_path / "out_rect"
+        p_rect = subprocess.run(
+            [str(gb.TURBO_GENERATOR_EXE), str(img_path), "-settings", str(ini_path), "-output", str(out_rect), "-shape-mode", "rectangles", "-seed", "11"],
+            capture_output=True, text=True, timeout=60,
+        )
+        assert p_rect.returncode == 0, p_rect.stderr
+        s_rect = json.loads(out_rect.with_suffix(".json").read_text(encoding="utf-8"))["shapes"][1:]
+        assert s_rect and all(s["type"] == 2 for s in s_rect)
+
+        # 3. default (dynamic) -> uses both type 2 and type 16 and preserves mixed resume prefix
+        out_dyn = tmp_path / "out_dyn"
+        p_dyn = subprocess.run(
+            [str(gb.TURBO_GENERATOR_EXE), str(img_path), "-settings", str(ini_path), "-output", str(out_dyn), "-seed", "11"],
+            capture_output=True, text=True, timeout=60,
+        )
+        assert p_dyn.returncode == 0, p_dyn.stderr
+        dyn_payload = json.loads(out_dyn.with_suffix(".json").read_text(encoding="utf-8"))
+        dyn_types = {s["type"] for s in dyn_payload["shapes"][1:]}
+        assert dyn_types <= {2, 16} and len(dyn_types) == 2
+
+        ini_resume = tmp_path / "modes_resume.ini"
+        ini_resume.write_text(
+            "maxResolution = 256\nrandomSamples = 8192\nmutatedSamples = 256\nstopAt = 22\nsaveAt = 22\n",
+            encoding="utf-8",
+        )
+        out_res = tmp_path / "out_res"
+        p_res = subprocess.run(
+            [str(gb.TURBO_GENERATOR_EXE), str(img_path), "-settings", str(ini_resume), "-resume", str(out_dyn.with_suffix(".json")), "-output", str(out_res), "-seed", "12"],
+            capture_output=True, text=True, timeout=60,
+        )
+        assert p_res.returncode == 0, p_res.stderr
+        res_payload = json.loads(out_res.with_suffix(".json").read_text(encoding="utf-8"))
+        assert len(res_payload["shapes"]) == 23
+        assert res_payload["shapes"][:17] == dyn_payload["shapes"]
+
+    def test_fh6_importer_handles_rotated_rectangle_type2(self):
+        import fh6_typecode_import as imp
+
+        rec = imp.legacy_geometry_shape(
+            1,
+            {"type": 2, "data": [320, 180, 127, 254, 35], "color": [10, 20, 30, 255]},
+        )
+        assert rec is not None
+        assert rec["type_code"] == 1048677
+        assert rec["shape_byte"] == 101
+        assert rec["sx"] == pytest.approx(1.0)
+        assert rec["sy"] == pytest.approx(2.0)
+        assert rec["rotation"] == pytest.approx(325.0)

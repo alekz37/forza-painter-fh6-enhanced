@@ -19,6 +19,7 @@ pub struct GeneratorSettings {
     pub preview_every: u32,
     pub random_samples: u32,
     pub preprocess_mode: String,
+    pub shape_mode: String,
     pub save_at: BTreeSet<u32>,
     pub save_every: u32,
     pub stop_at: u32,
@@ -46,6 +47,7 @@ impl Default for GeneratorSettings {
             preview_every: 50,
             random_samples: 120000,
             preprocess_mode: "none".to_string(),
+            shape_mode: "dynamic".to_string(),
             save_at,
             save_every: 50,
             stop_at: 1800,
@@ -144,6 +146,15 @@ impl GeneratorSettings {
                         cfg.preprocess_mode = val.to_ascii_lowercase();
                     }
                 }
+                "shapeMode" => {
+                    let norm = val.trim().to_ascii_lowercase();
+                    cfg.shape_mode = match norm.as_str() {
+                        "ellipses" | "ellipse" => "ellipses".to_string(),
+                        "rectangles" | "rectangle" | "rects" => "rectangles".to_string(),
+                        "dynamic" | "mixed" | "auto" => "dynamic".to_string(),
+                        _ => cfg.shape_mode,
+                    };
+                }
                 "saveAt" => {
                     let mut set = BTreeSet::new();
                     for part in val.split(',') {
@@ -216,6 +227,7 @@ posterizeLevels = 24
 previewEvery = 75
 randomSamples = 220000
 preprocessMode = none
+shapeMode = ellipses
 saveAt = 500, 1000, 1500
 saveEvery = 75
 stopAt = 1500
@@ -230,6 +242,7 @@ stopAt = 1500
         assert_eq!(cfg.posterize_levels, 24);
         assert_eq!(cfg.preview_every, 75);
         assert_eq!(cfg.random_samples, 220000);
+        assert_eq!(cfg.shape_mode, "ellipses");
         assert_eq!(cfg.stop_at, 1500);
         assert!(cfg.save_at.contains(&1000));
         assert_eq!(cfg.effective_random_samples(0), 40000);

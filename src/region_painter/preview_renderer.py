@@ -75,6 +75,10 @@ def _draw_shapes_to_canvas(cv2, np, shapes, image_w, image_h):
             x1 = int(round(x + w / 2))
             y1 = int(round(y + h / 2))
             cv2.rectangle(mask, (x0, y0), (x1, y1), 1, thickness=-1)
+        elif shape_type == 2:
+            x, y, w, h, rot_deg = data[:5]
+            box = cv2.boxPoints(((float(x), float(y)), (float(w), float(h)), float(rot_deg)))
+            cv2.fillPoly(mask, [np.rint(box).astype(np.int32)], 1)
         elif shape_type == 16:
             x, y, w, h, rot_deg = data
             cv2.ellipse(mask, (int(x), int(y)), (int(h), int(w)), -90 + rot_deg, 0.0, 360.0, 1, thickness=-1)
@@ -132,6 +136,10 @@ def render_shapes_to_array(shapes: list[dict], target_path: str | Path) -> "np.n
             x0 = int(round(x - w / 2)); y0 = int(round(y - h / 2))
             x1 = int(round(x + w / 2)); y1 = int(round(y + h / 2))
             cv2.rectangle(mask, (x0, y0), (x1, y1), 1, thickness=-1)
+        elif shape_type == 2:
+            x, y, w, h, rot_deg = data[:5]
+            box = cv2.boxPoints(((float(x), float(y)), (float(w), float(h)), float(rot_deg)))
+            cv2.fillPoly(mask, [np.rint(box).astype(np.int32)], 1)
         elif shape_type == 16:
             x, y, w, h, rot_deg = data
             cv2.ellipse(mask, (int(x), int(y)), (int(h), int(w)), -90 + rot_deg, 0.0, 360.0, 1, thickness=-1)
@@ -288,7 +296,7 @@ def _scale_shape_data(shape_type: int, data: list, scale: float) -> list:
     """Scale shape coordinates by *scale* (x, y, w, h are scaled; rot_deg unchanged)."""
     if shape_type == 1:  # Rectangle: [x, y, w, h]
         return [data[0] * scale, data[1] * scale, data[2] * scale, data[3] * scale]
-    elif shape_type == 16:  # Rotated Ellipse: [x, y, w, h, rot_deg]
+    elif shape_type in (2, 16):  # Rotated Rectangle / Rotated Ellipse: [x, y, w, h, rot_deg]
         return [data[0] * scale, data[1] * scale, data[2] * scale, data[3] * scale, data[4]]
     return data
 
@@ -303,6 +311,16 @@ def _make_shape_mask_f32(shape_type: int, data: list, fx: "np.ndarray", fy: "np.
     if shape_type == 1:  # Rectangle
         x, y, sw, sh = [float(v) for v in data]
         return (fx >= x - sw / 2.0) & (fx <= x + sw / 2.0) & (fy >= y - sh / 2.0) & (fy <= y + sh / 2.0)
+    elif shape_type == 2:  # Rotated Rectangle
+        x, y, sw, sh = [float(v) for v in data[:4]]
+        rot_deg = float(data[4]) if len(data) >= 5 else 0.0
+        theta = np.radians(rot_deg)
+        cos_t, sin_t = np.cos(theta), np.sin(theta)
+        dx = fx - x
+        dy = fy - y
+        uw = dx * cos_t + dy * sin_t
+        uh = dx * sin_t - dy * cos_t
+        return (np.abs(uw) <= sw * 0.5 + 1e-4) & (np.abs(uh) <= sh * 0.5 + 1e-4)
     elif shape_type == 16:  # Rotated Ellipse
         x, y, sw, sh = [float(v) for v in data[:4]]
         rot_deg = float(data[4]) if len(data) >= 5 else 0.0
@@ -344,7 +362,8 @@ def prune_shapes_for_region(
 
     for j in range(1, len(shapes)):
         s = shapes[j]
-        if s.get("type", 0) != 16:
+        stype = s.get("type", 0)
+        if stype not in (2, 16):
             keep[j] = True
             continue
 
@@ -353,47 +372,76 @@ def prune_shapes_for_region(
             keep[j] = True
             continue
 
-        cx, cy, rx, ry, rot_deg = data[:5]
-        if rx < 1:
-            rx = 1
-        if ry < 1:
-            ry = 1
-
-        theta = math.radians(rot_deg)
-        cos_t = math.cos(theta)
-        sin_t = math.sin(theta)
-        inv_rx2 = 1.0 / (rx * rx)
-        inv_ry2 = 1.0 / (ry * ry)
-
-        x_min = max(0, int(cx - rx - 1))
-        x_max = min(width - 1, int(cx + rx + 1))
-        y_min = max(0, int(cy - ry - 1))
-        y_max = min(height - 1, int(cy + ry + 1))
-
+        cx, cy, sw, sh, rot_deg = data[:5]
         has_pixels_in_mask = False
 
-        for py in range(y_min, y_max + 1):
-            row_mask = mask_bin[py, x_min:x_max + 1]
-            if not row_mask.any():
-                continue
-            for px_rel in np.where(row_mask)[0]:
-                px = x_min + int(px_rel)
-                dx = float(px) + 0.5 - cx
-                dy = float(py) + 0.5 - cy
-                xr = dx * cos_t + dy * sin_t
-                yr = -dx * sin_t + dy * cos_t
-                if xr * xr * inv_rx2 + yr * yr * inv_ry2 <= 1.0:
-                    has_pixels_in_mask = True
+        if stype == 2:
+            hw = max(1.0, float(sw) * 0.5)
+            hh = max(1.0, float(sh) * 0.5)
+            theta = math.radians(rot_deg)
+            cos_t = math.cos(theta)
+            sin_t = math.sin(theta)
+            hx = abs(hw * cos_t) + abs(hh * sin_t) + 1.0
+            hy = abs(hw * sin_t) + abs(hh * cos_t) + 1.0
+            x_min = max(0, int(cx - hx))
+            x_max = min(width - 1, int(cx + hx))
+            y_min = max(0, int(cy - hy))
+            y_max = min(height - 1, int(cy + hy))
+            for py in range(y_min, y_max + 1):
+                row_mask = mask_bin[py, x_min:x_max + 1]
+                if not row_mask.any():
+                    continue
+                for px_rel in np.where(row_mask)[0]:
+                    px = x_min + int(px_rel)
+                    dx = float(px) + 0.5 - cx
+                    dy = float(py) + 0.5 - cy
+                    uw = dx * cos_t + dy * sin_t
+                    uh = dx * sin_t - dy * cos_t
+                    if abs(uw) <= hw and abs(uh) <= hh:
+                        has_pixels_in_mask = True
+                        break
+                if has_pixels_in_mask:
                     break
-            if has_pixels_in_mask:
-                break
+        else:
+            rx, ry = sw, sh
+            if rx < 1:
+                rx = 1
+            if ry < 1:
+                ry = 1
+
+            theta = math.radians(rot_deg)
+            cos_t = math.cos(theta)
+            sin_t = math.sin(theta)
+            inv_rx2 = 1.0 / (rx * rx)
+            inv_ry2 = 1.0 / (ry * ry)
+
+            x_min = max(0, int(cx - rx - 1))
+            x_max = min(width - 1, int(cx + rx + 1))
+            y_min = max(0, int(cy - ry - 1))
+            y_max = min(height - 1, int(cy + ry + 1))
+
+            for py in range(y_min, y_max + 1):
+                row_mask = mask_bin[py, x_min:x_max + 1]
+                if not row_mask.any():
+                    continue
+                for px_rel in np.where(row_mask)[0]:
+                    px = x_min + int(px_rel)
+                    dx = float(px) + 0.5 - cx
+                    dy = float(py) + 0.5 - cy
+                    xr = dx * cos_t + dy * sin_t
+                    yr = -dx * sin_t + dy * cos_t
+                    if xr * xr * inv_rx2 + yr * yr * inv_ry2 <= 1.0:
+                        has_pixels_in_mask = True
+                        break
+                if has_pixels_in_mask:
+                    break
 
         # Keep shapes that intersect the mask; delete those completely outside.
         keep[j] = has_pixels_in_mask
 
     pruned = [s for i, s in enumerate(shapes) if keep[i]]
-    num_type16 = sum(1 for s in pruned if s.get("type", 0) == 16)
-    return pruned, num_type16
+    num_drawables = sum(1 for s in pruned if s.get("type", 0) in (2, 16))
+    return pruned, num_drawables
 
 
 def load_shapes_from_json(json_path: str | Path) -> list[dict]:

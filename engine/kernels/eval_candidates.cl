@@ -23,12 +23,14 @@ __kernel void generate_and_eval_candidates(
     uint seed_hi,
     int candidate_offset,
     __global GpuShape *candidates_out,
-    __global const float *trans_dist
+    __global const float *trans_dist,
+    int shape_mode,
+    float rect_prob
 ) {
     int g = get_group_id(0);
     int lid = get_local_id(0);
 
-    __local int l_cx, l_cy, l_w, l_h, l_rot;
+    __local int l_cx, l_cy, l_w, l_h, l_rot, l_shape_type;
     __local int l_bx0, l_by0, l_bx1, l_by1, l_stride, l_nx, l_sample_count;
     __local float l_inv_w2, l_inv_h2, l_sn, l_cs;
     __local float l_opt_r[6], l_opt_g[6], l_opt_b[6], l_alphas[6];
@@ -86,10 +88,11 @@ __kernel void generate_and_eval_candidates(
         float log_min = log(r_min);
         float log_max = log(max(r_min + 1.0f, r_max));
 
-        int ew, eh, rot;
+        int ew, eh, rot, stype;
         int p_idx = cy * img_w + cx;
         float gmag = grad_mag[p_idx];
-        if (gmag > 3.0f && rng_f01(&rng) < 0.50f) {
+        bool edge_aligned = (gmag > 3.0f && rng_f01(&rng) < 0.50f);
+        if (edge_aligned) {
             // Edge-aligned candidate: stretch w along edge tangent (grad_angle + 90 deg)
             float gang = grad_angle_deg[p_idx];
             float jitter = (rng_f01(&rng) * 2.0f - 1.0f) * 10.0f;
@@ -103,8 +106,19 @@ __kernel void generate_and_eval_candidates(
             rot = ((int)(rng_f01(&rng) * 360.0f)) % 360;
         }
 
+        if (shape_mode == 0) {
+            stype = 16;
+        } else if (shape_mode == 2) {
+            stype = 2;
+        } else {
+            float p_rect = edge_aligned
+                ? clamp(rect_prob * 1.6f, 0.0f, 0.85f)
+                : clamp(rect_prob * 0.5f, 0.0f, 0.65f);
+            stype = (rng_f01(&rng) < p_rect) ? 2 : 16;
+        }
+
         int bx0, by0, bx1, by1;
-        ellipse_bbox(cx, cy, ew, eh, rot, img_w, img_h, &bx0, &by0, &bx1, &by1);
+        shape_bbox(stype, cx, cy, ew, eh, rot, img_w, img_h, &bx0, &by0, &bx1, &by1);
         int bw = max(1, bx1 - bx0 + 1);
         int bh = max(1, by1 - by0 + 1);
         int area = bw * bh;
@@ -121,6 +135,7 @@ __kernel void generate_and_eval_candidates(
         l_w = ew;
         l_h = eh;
         l_rot = rot;
+        l_shape_type = stype;
         l_bx0 = bx0;
         l_by0 = by0;
         l_bx1 = bx1;
@@ -128,8 +143,13 @@ __kernel void generate_and_eval_candidates(
         l_stride = stride;
         l_nx = nx;
         l_sample_count = nx * ny;
-        l_inv_w2 = 1.0f / ((float)ew * (float)ew);
-        l_inv_h2 = 1.0f / ((float)eh * (float)eh);
+        if (stype == 2) {
+            l_inv_w2 = (float)ew;
+            l_inv_h2 = (float)eh;
+        } else {
+            l_inv_w2 = 1.0f / ((float)ew * (float)ew);
+            l_inv_h2 = 1.0f / ((float)eh * (float)eh);
+        }
         l_sn = sin(theta);
         l_cs = cos(theta);
     }
@@ -142,6 +162,7 @@ __kernel void generate_and_eval_candidates(
     int by0 = l_by0;
     int cx = l_cx;
     int cy = l_cy;
+    int stype = l_shape_type;
     float inv_w2 = l_inv_w2;
     float inv_h2 = l_inv_h2;
     float sn = l_sn;
@@ -157,7 +178,7 @@ __kernel void generate_and_eval_candidates(
         int px = bx0 + gx * stride;
         int py = by0 + gy * stride;
         int idx = py * img_w + px;
-        if (inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
+        if (inside_fh6_shape(stype, px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
             uchar4 trgba = target_rgba[idx];
             if (trgba.w >= 128) {
                 s_tr += (float)trgba.x;
@@ -236,7 +257,7 @@ __kernel void generate_and_eval_candidates(
             empty_sh.w = l_w;
             empty_sh.h = l_h;
             empty_sh.rot_deg = l_rot;
-            empty_sh.shape_type = 16;
+            empty_sh.shape_type = stype;
             empty_sh.r = 0;
             empty_sh.g = 0;
             empty_sh.b = 0;
@@ -261,7 +282,7 @@ __kernel void generate_and_eval_candidates(
         int px = bx0 + gx * stride;
         int py = by0 + gy * stride;
         int idx = py * img_w + px;
-        if (target_rgba[idx].w >= 128 && inside_fh6_ellipse(px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
+        if (target_rgba[idx].w >= 128 && inside_fh6_shape(stype, px, py, cx, cy, inv_w2, inv_h2, sn, cs)) {
             float3 tlab = target_lab[idx];
             if (num_alphas > 1) {
                 float cr = canvas_rgb[idx * 3 + 0];
@@ -317,7 +338,7 @@ __kernel void generate_and_eval_candidates(
         out_sh.w = l_w;
         out_sh.h = l_h;
         out_sh.rot_deg = l_rot;
-        out_sh.shape_type = 16;
+        out_sh.shape_type = stype;
         out_sh.r = (uchar)clamp(l_opt_r[best_m], 0.0f, 255.0f);
         out_sh.g = (uchar)clamp(l_opt_g[best_m], 0.0f, 255.0f);
         out_sh.b = (uchar)clamp(l_opt_b[best_m], 0.0f, 255.0f);

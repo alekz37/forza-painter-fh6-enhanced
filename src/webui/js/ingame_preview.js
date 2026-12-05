@@ -524,6 +524,24 @@ export class InGamePreviewModal {
         }
         ctx.fillStyle = a >= 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${a / 255})`;
         ctx.fillRect(x0, y0, w, h);
+      } else if (type === 2) {
+        const x = s[5];
+        const y = s[6];
+        const w = s[7];
+        const h = s[8];
+        const rotDeg = s[9];
+        if (cullBounds) {
+          const bound = 0.5 * Math.hypot(w, h);
+          if (x + bound < cullBounds.minX || x - bound > cullBounds.maxX || y + bound < cullBounds.minY || y - bound > cullBounds.maxY) {
+            continue;
+          }
+        }
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate((rotDeg * Math.PI) / 180);
+        ctx.fillStyle = a >= 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${a / 255})`;
+        ctx.fillRect(-w / 2, -h / 2, w, h);
+        ctx.restore();
       } else if (type === 16) {
         const x = s[5];
         const y = s[6];

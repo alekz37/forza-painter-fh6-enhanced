@@ -15,6 +15,8 @@ pub struct CliArgs {
     pub batch_k: usize,
     /// Fraction of candidates drawn from error-weighted CDF (0.0..=1.0)
     pub importance_ratio: f32,
+    /// Shape primitive mode override: dynamic | ellipses | rectangles
+    pub shape_mode: Option<String>,
     /// Gate 1 diagnostic mode: render -resume JSON directly to -preview and exit
     pub render_only: bool,
 }
@@ -31,6 +33,7 @@ pub fn print_usage() {
     println!("  -settings string         Path to settings ini file");
     println!("  -batch-k int             Max disjoint shapes per step (0=auto, 1=seq)");
     println!("  -importance-ratio float  Error-weighted sample fraction (default 0.80)");
+    println!("  -shape-mode string       Primitive mode: dynamic (default) | ellipses | rectangles");
     println!("  -render-only             Render -resume shapes to -preview and exit");
 }
 
@@ -50,6 +53,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<CliArgs>, String> {
     let mut backend = String::from("opencl");
     let mut batch_k: usize = 0;
     let mut importance_ratio: f32 = 0.80;
+    let mut shape_mode: Option<String> = None;
     let mut render_only = false;
 
     let mut i = 1usize;
@@ -127,6 +131,17 @@ pub fn parse_args(args: &[String]) -> Result<Option<CliArgs>, String> {
                         .map_err(|_| format!("invalid -importance-ratio value: {raw}"))?
                         .clamp(0.0, 1.0);
                 }
+                "shape-mode" => {
+                    let raw = take_val(&mut i)?;
+                    let norm = raw.trim().to_ascii_lowercase();
+                    let mapped = match norm.as_str() {
+                        "dynamic" | "mixed" | "auto" => "dynamic",
+                        "ellipses" | "ellipse" => "ellipses",
+                        "rectangles" | "rectangle" | "rects" => "rectangles",
+                        _ => return Err(format!("invalid -shape-mode value: {raw}")),
+                    };
+                    shape_mode = Some(mapped.to_string());
+                }
                 other => {
                     return Err(format!("unknown flag: -{other}"));
                 }
@@ -151,6 +166,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<CliArgs>, String> {
         backend,
         batch_k,
         importance_ratio,
+        shape_mode,
         render_only,
     }))
 }
@@ -178,6 +194,8 @@ mod tests {
             "opencl".into(),
             "-batch-k".into(),
             "8".into(),
+            "-shape-mode".into(),
+            "ellipses".into(),
         ];
         let parsed = parse_args(&args).unwrap().unwrap();
         assert_eq!(parsed.image_path, PathBuf::from("img.png"));
@@ -188,5 +206,6 @@ mod tests {
         assert_eq!(parsed.seed, Some(42));
         assert_eq!(parsed.backend, "opencl");
         assert_eq!(parsed.batch_k, 8);
+        assert_eq!(parsed.shape_mode.as_deref(), Some("ellipses"));
     }
 }

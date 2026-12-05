@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
 
 from fh6_vinyl_resources import load_vinyl_polygons
 from game_profiles import PROFILES
-from geometry_json import RECTANGLE, ROTATED_ELLIPSE, load_normalized_geometry
+from geometry_json import RECTANGLE, ROTATED_ELLIPSE, ROTATED_RECTANGLE, load_normalized_geometry
 from version import APP_DISPLAY_NAME, __version__
 
 from app_config import (
@@ -706,6 +706,10 @@ def render_geometry_json(path, max_size=None):
                 center = (int(round(float(x) * scale)), int(round(float(y) * scale)))
                 axes = (max(1, int(round(float(h) * scale))), max(1, int(round(float(w) * scale))))
                 preview = cv2.ellipse(preview, center, axes, -90 + float(rot_deg), 0.0, 360.0, (b, g, r), thickness=-1)
+            elif shape_type == ROTATED_RECTANGLE:
+                x, y, w, h, rot_deg = [float(v) for v in shape["data"]]
+                box = cv2.boxPoints(((x * scale, y * scale), (w * scale, h * scale), rot_deg))
+                preview = cv2.fillPoly(preview, [np.rint(box).astype(np.int32)], (b, g, r))
             elif shape_type == RECTANGLE:
                 x, y, w, h = shape["data"]
                 x = float(x)
@@ -762,6 +766,9 @@ def render_geometry_json_pillow(path, max_size=None):
                 x1 = int(round((x + w / 2) * render_scale))
                 y1 = int(round((y + h / 2) * render_scale))
                 draw.rectangle((x0, y0, x1, y1), fill=(r, g, b))
+            elif shape_type == ROTATED_RECTANGLE:
+                x, y, w, h, rot_deg = [float(v) for v in shape["data"]]
+                draw_preview_rotated_rect_pillow(draw, x, y, w, h, rot_deg, (r, g, b), render_scale)
             elif shape_type == ROTATED_ELLIPSE:
                 x, y, w, h, rot_deg = [float(v) for v in shape["data"]]
                 draw_preview_ellipse_pillow(preview, x, y, w, h, rot_deg, (r, g, b), render_scale)
@@ -803,6 +810,22 @@ def draw_preview_ellipse_pillow(image, x, y, w, h, rot_deg, color, scale):
             yr = -dx * sin_t + dy * cos_t
             if xr * xr * inv_rx2 + yr * yr * inv_ry2 <= 1.0:
                 pixels[xx, yy] = (r, g, b)
+
+
+def draw_preview_rotated_rect_pillow(draw, x, y, w, h, rot_deg, color, scale):
+    cx = float(x) * scale
+    cy = float(y) * scale
+    hw = max(float(w) * 0.5 * scale, 0.5)
+    hh = max(float(h) * 0.5 * scale, 0.5)
+    theta = float(rot_deg) * (math.pi / 180.0)
+    cos_t = math.cos(theta)
+    sin_t = math.sin(theta)
+    pts = []
+    for uw, uh in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)):
+        dx = uw * cos_t + uh * sin_t
+        dy = uw * sin_t - uh * cos_t
+        pts.append((cx + dx, cy + dy))
+    draw.polygon(pts, fill=color)
 
 
 def main():

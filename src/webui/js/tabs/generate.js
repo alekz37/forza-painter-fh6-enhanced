@@ -26,6 +26,7 @@ export class GenerateTab {
       mutatedSamples: document.getElementById("custom-mutated"),
       saveAt: document.getElementById("custom-save-at"),
       preprocess: document.getElementById("custom-preprocess"),
+      shapeMode: document.getElementById("custom-shape-mode"),
       startBtn: document.getElementById("gen-start-btn"),
       stopBtn: document.getElementById("gen-stop-btn"),
       openOutputBtn: document.getElementById("gen-open-output-btn"),
@@ -242,6 +243,9 @@ export class GenerateTab {
       this.els.mutatedSamples.value = v.mutatedSamples || "1000";
       this.els.saveAt.value = v.saveAt || v.stopAt || "3000";
       this.els.preprocess.value = v.preprocessMode || "none";
+      if (this.els.shapeMode) {
+        this.els.shapeMode.value = v.shapeMode || "dynamic";
+      }
     }
   }
 
@@ -337,6 +341,7 @@ export class GenerateTab {
       mutatedSamples: this.els.mutatedSamples.value.trim(),
       saveAt: this.els.saveAt.value.trim(),
       preprocessMode: this.els.preprocess.value,
+      shapeMode: this.els.shapeMode ? this.els.shapeMode.value : "dynamic",
     };
   }
 

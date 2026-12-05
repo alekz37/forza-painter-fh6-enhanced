@@ -9,11 +9,13 @@ from utils import clamp_byte
 
 class ShapeType(IntEnum):
     RECTANGLE = 1
+    ROTATED_RECTANGLE = 2
     ROTATED_ELLIPSE = 16
 
 
 # Backwards-compatible module-level aliases.
 RECTANGLE = ShapeType.RECTANGLE
+ROTATED_RECTANGLE = ShapeType.ROTATED_RECTANGLE
 ROTATED_ELLIPSE = ShapeType.ROTATED_ELLIPSE
 
 
@@ -22,6 +24,13 @@ TYPE_ALIASES = {
     "rect": ShapeType.RECTANGLE,
     "rectangle": ShapeType.RECTANGLE,
     "box": ShapeType.RECTANGLE,
+    "2": ShapeType.ROTATED_RECTANGLE,
+    "rotatedrect": ShapeType.ROTATED_RECTANGLE,
+    "rotated_rect": ShapeType.ROTATED_RECTANGLE,
+    "rotated rect": ShapeType.ROTATED_RECTANGLE,
+    "rotatedrectangle": ShapeType.ROTATED_RECTANGLE,
+    "rotated_rectangle": ShapeType.ROTATED_RECTANGLE,
+    "rotated rectangle": ShapeType.ROTATED_RECTANGLE,
     "16": ShapeType.ROTATED_ELLIPSE,
     "ellipse": ShapeType.ROTATED_ELLIPSE,
     "ellipsis": ShapeType.ROTATED_ELLIPSE,
@@ -80,7 +89,7 @@ def drawable_shape_count(path):
         color = shape.get("color", [])
         if len(color) == 4 and int(color[3]) <= 0:
             continue
-        if int(shape.get("type", 0)) in (ShapeType.RECTANGLE, ShapeType.ROTATED_ELLIPSE):
+        if int(shape.get("type", 0)) in (ShapeType.RECTANGLE, ShapeType.ROTATED_RECTANGLE, ShapeType.ROTATED_ELLIPSE):
             count += 1
     return count
 
@@ -107,7 +116,7 @@ def _normalize_shape(shape):
     if not isinstance(shape, dict):
         return None
     type_id = _normalize_type(_pick(shape, "type", "Type", "shapeType", "ShapeType", "primitive", "Primitive"))
-    if type_id not in (ShapeType.RECTANGLE, ShapeType.ROTATED_ELLIPSE):
+    if type_id not in (ShapeType.RECTANGLE, ShapeType.ROTATED_RECTANGLE, ShapeType.ROTATED_ELLIPSE):
         return None
     data = _normalize_data(shape, type_id)
     color = _normalize_color(_pick(shape, "color", "Color", "colour", "Colour", "rgba", "RGBA"))

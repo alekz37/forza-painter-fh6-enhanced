@@ -10,7 +10,7 @@ typedef struct __attribute__((aligned(16))) {
     int w;
     int h;
     int rot_deg;
-    int shape_type; // 1 = rectangle, 16 = rotated ellipse
+    int shape_type; // 1 = rectangle, 2 = rotated rectangle, 16 = rotated ellipse
     uchar r;
     uchar g;
     uchar b;
@@ -99,6 +99,58 @@ inline bool inside_fh6_ellipse(
     float uw = dx * c + dy * s;
     float uh = dx * s - dy * c;
     return (uw * uw * inv_w2 + uh * uh * inv_h2) <= 1.0f;
+}
+
+inline void rotated_rect_bbox(
+    int cx, int cy, int hw, int hh, int rot_deg,
+    int img_w, int img_h,
+    int *bx0, int *by0, int *bx1, int *by1
+) {
+    float theta = (float)rot_deg * (M_PI_F / 180.0f);
+    float s = sin(theta);
+    float c = cos(theta);
+    float fw = (float)hw;
+    float fh = (float)hh;
+    int hx = (int)ceil(fabs(fw * c) + fabs(fh * s)) + 1;
+    int hy = (int)ceil(fabs(fw * s) + fabs(fh * c)) + 1;
+    *bx0 = max(0, cx - hx);
+    *by0 = max(0, cy - hy);
+    *bx1 = min(img_w - 1, cx + hx);
+    *by1 = min(img_h - 1, cy + hy);
+}
+
+inline void shape_bbox(
+    int shape_type, int cx, int cy, int w, int h, int rot_deg,
+    int img_w, int img_h,
+    int *bx0, int *by0, int *bx1, int *by1
+) {
+    if (shape_type == 2) {
+        rotated_rect_bbox(cx, cy, w, h, rot_deg, img_w, img_h, bx0, by0, bx1, by1);
+    } else {
+        ellipse_bbox(cx, cy, w, h, rot_deg, img_w, img_h, bx0, by0, bx1, by1);
+    }
+}
+
+inline bool inside_fh6_rotated_rect(
+    int px, int py,
+    int cx, int cy, float hw, float hh, float s, float c
+) {
+    float dx = (float)(px - cx);
+    float dy = (float)(py - cy);
+    float uw = dx * c + dy * s;
+    float uh = dx * s - dy * c;
+    return (fabs(uw) <= hw + 1e-4f) && (fabs(uh) <= hh + 1e-4f);
+}
+
+inline bool inside_fh6_shape(
+    int shape_type,
+    int px, int py,
+    int cx, int cy, float w_param, float h_param, float s, float c
+) {
+    if (shape_type == 2) {
+        return inside_fh6_rotated_rect(px, py, cx, cy, w_param, h_param, s, c);
+    }
+    return inside_fh6_ellipse(px, py, cx, cy, w_param, h_param, s, c);
 }
 
 inline float quantize_channel(float val, int posterize_levels) {
